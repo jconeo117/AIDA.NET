@@ -8,7 +8,7 @@ namespace Aida.Platform.Storage;
 /// mal leído es peor que no leerlo (<c>persistence.py:33-35</c> de la 0.1 lo dice del guardado).</remarks>
 internal static class Schema
 {
-    internal const int Version = 4;
+    internal const int Version = 5;
 
     private const string _version1 = """
         CREATE TABLE users (
@@ -73,7 +73,27 @@ internal static class Schema
         BEGIN SELECT RAISE(ABORT, 'records: lo firmado no se borra'); END;
         """;
 
-    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4];
+    private const string _version5 = """
+        CREATE TABLE record_notes (
+            id INTEGER PRIMARY KEY,
+            record INTEGER NOT NULL REFERENCES records(id),
+            content BLOB NOT NULL,
+            content_hash TEXT NOT NULL,
+            author TEXT NOT NULL,
+            signed_at TEXT NOT NULL,
+            signed_workstation TEXT NOT NULL
+        ) STRICT;
+        CREATE INDEX record_notes_record ON record_notes(record);
+        CREATE TRIGGER record_notes_only_signed BEFORE INSERT ON record_notes
+        WHEN (SELECT status FROM records WHERE id = NEW.record) IS NOT 'signed'
+        BEGIN SELECT RAISE(ABORT, 'record_notes: solo sobre lo firmado'); END;
+        CREATE TRIGGER record_notes_no_update BEFORE UPDATE ON record_notes
+        BEGIN SELECT RAISE(ABORT, 'record_notes: una nota no se cambia'); END;
+        CREATE TRIGGER record_notes_no_delete BEFORE DELETE ON record_notes
+        BEGIN SELECT RAISE(ABORT, 'record_notes: una nota no se borra'); END;
+        """;
+
+    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5];
 
     internal static void Apply(SqliteConnection connection)
     {
