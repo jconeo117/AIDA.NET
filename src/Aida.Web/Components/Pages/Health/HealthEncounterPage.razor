@@ -73,6 +73,40 @@
             {
                 <p>@Template["hash_label"]: <code>@_view.ContentHash</code></p>
             }
+            @if (_view.Notes.Count > 0)
+            {
+                <h3>@Template["notes_title"]</h3>
+                <ul>
+                    @foreach (var note in _view.Notes)
+                    {
+                        <li>
+                            <p>@string.Format(CultureInfo.CurrentCulture, Template["note_by"], note.AuthorName, Stamp(note.SignedAt))</p>
+                            <p>@Template["note_reason"]: @note.Reason</p>
+                            <p>@note.Text</p>
+                            <p>@Template["hash_label"]: <code>@note.ContentHash</code></p>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (_canSign)
+            {
+                <h3>@Template["note_add"]</h3>
+                <label>
+                    @Template["note_text"]
+                    <textarea name="Encounter.NoteText">@Encounter.NoteText</textarea>
+                </label>
+                <label>
+                    @Template["note_reason"]
+                    <textarea name="Encounter.NoteReason">@Encounter.NoteReason</textarea>
+                </label>
+                <label>
+                    @Template["password_label"]
+                    <input type="password" name="Encounter.Password" autocomplete="current-password" />
+                </label>
+                <div class="side-actions">
+                    <button type="submit" name="Encounter.Step" value="note">@Template["note_sign"]</button>
+                </div>
+            }
         }
     </EditForm>
 }
@@ -93,6 +127,7 @@
     private EncounterView? _view;
     private UserAccount? _user;
     private bool _reviewing;
+    private bool _canSign;
     private string? _message;
 
     protected override void OnInitialized()
@@ -104,6 +139,7 @@
             return;
         }
 
+        _canSign = Desk.CanSign(_user);
         _view = Desk.Open(_user, AidaWebApp.Workstation(Http), Id);
         if (_view is null)
         {
@@ -111,9 +147,9 @@
         }
     }
 
-    /// <summary>Un solo manejador para los tres pasos: guardar, revisar y firmar.</summary>
+    /// <summary>Un solo manejador para los pasos de la atención: guardar, revisar, firmar y aclarar con una nota.</summary>
     /// <remarks>Firmar guarda antes lo que llegó y luego pide la contraseña, así lo firmado es lo que se ve en la vista previa. Si
-    /// la firma falla, la vista previa se queda y la contraseña sale vacía: no se vuelve a pintar.</remarks>
+    /// la firma falla, la vista previa se queda. La nota, si falla, repinta lo escrito y nunca la contraseña.</remarks>
     private void Submit()
     {
         if (_user is null || _view is null)
@@ -131,6 +167,17 @@
                 var reviewed = Desk.Save(_user, workstation, Id, Encounter.Fields);
                 _reviewing = reviewed.Status == ToolStatus.Done;
                 _message = Outcome(reviewed);
+                break;
+            case "note":
+                var noted = Desk.AddNote(_user, workstation, Id, Encounter.NoteText ?? string.Empty,
+                    Encounter.NoteReason ?? string.Empty, Encounter.Password ?? string.Empty);
+                if (noted.Status == ToolStatus.Done)
+                {
+                    Navigation.NavigateTo($"/historia/atencion/{Id.ToString(CultureInfo.InvariantCulture)}", forceLoad: true);
+                    return;
+                }
+
+                _message = Template.Reason(noted.Reason);
                 break;
             case "sign":
                 var kept = Desk.Save(_user, workstation, Id, Encounter.Fields);
