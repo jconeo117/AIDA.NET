@@ -10,11 +10,11 @@ namespace Aida.Arms.Health.Actions;
 
 /// <summary>Las reglas de cada acción de la historia clínica, detrás de la puerta del motor.</summary>
 /// <remarks>
-/// <para>Tres acciones, con sus rechazos en el orden de la tabla del contrato: la primera regla que falla es la que se explica
+/// <para>Cuatro acciones, con sus rechazos en el orden de la tabla del contrato: la primera regla que falla es la que se explica
 /// a quien pidió. No registra ni audita nada: eso es de la puerta y de <c>HealthDesk</c>.</para>
-/// <para>El texto clínico no viaja en los argumentos (ADR 0029): <c>guardar_atencion</c> lleva solo la huella de los campos,
-/// y el texto llega a la herramienta por su constructor. La herramienta comprueba que la huella es la de lo que recibió; si no
-/// lo es, <c>bad_digest</c>. Así la auditoría de la puerta nunca tiene texto de los apartados.</para>
+/// <para>El texto clínico no viaja en los argumentos (ADR 0029): <c>guardar_atencion</c> y <c>aclarar_atencion</c> llevan solo la
+/// huella de lo que escriben, y el texto llega a la herramienta por su constructor. La herramienta comprueba que la huella es la
+/// de lo que recibió; si no lo es, <c>bad_digest</c>. Así la auditoría de la puerta nunca tiene texto de los apartados ni de la nota.</para>
 /// <para>El puesto va en el constructor y no en los argumentos: la firma lo guarda, pero no es algo que pida quien firma, sino
 /// desde qué equipo se firma.</para>
 /// </remarks>
@@ -43,6 +43,7 @@ internal sealed class HealthTool : IToolPort
         "crear_atencion" => Create(arguments),
         "guardar_atencion" => Save(arguments),
         "firmar_atencion" => Sign(arguments),
+        "aclarar_atencion" => Clarify(arguments),
         _ => ToolResult.Rejected("unknown_action"),
     };
 
@@ -116,31 +117,81 @@ internal sealed class HealthTool : IToolPort
         return Done(draft.Id);
     }
 
-    /// <summary>Comprueba que la atención existe, es de la clase y es un borrador de quien la pide.</summary>
+    /// <summary>Añade una nota firmada a una atención firmada: el texto y el motivo llegan por el constructor.</summary>
+    /// <param name="arguments">Los argumentos, con <c>record</c>, <c>note_digest</c> y <c>by</c>.</param>
+    /// <returns>El resultado: <c>Done</c> con el documento y la nota, o el primer rechazo en el orden del contrato.</returns>
+    private ToolResult Clarify(IReadOnlyDictionary<string, string> arguments)
+    {
+        if (Record(arguments, out var record) is { } unknown)
+        {
+            return unknown;
+        }
+
+        if (record.Status != RecordStatus.Signed)
+        {
+            return ToolResult.Rejected("not_signed");
+        }
+
+        var text = _fields.GetValueOrDefault("text", string.Empty).Trim();
+        var reason = _fields.GetValueOrDefault("reason", string.Empty).Trim();
+        if (text.Length == 0 || reason.Length == 0)
+        {
+            return ToolResult.Rejected("missing_note");
+        }
+
+        if (RecordFields.Digest(_fields) != Text(arguments, "note_digest"))
+        {
+            return ToolResult.Rejected("bad_digest");
+        }
+
+        var note = _records.Notes.Add(record.Id, Text(arguments, "by"),
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["reason"] = reason }, _workstation, _time.GetLocalNow());
+        return ToolResult.Done(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["record"] = record.Id.ToString(CultureInfo.InvariantCulture),
+            ["note"] = note.Id.ToString(CultureInfo.InvariantCulture),
+        });
+    }
+
+    /// <summary>Comprueba que el documento existe y es de la clase de la historia.</summary>
+    /// <param name="arguments">Los argumentos, con <c>record</c>.</param>
+    /// <param name="found">El resumen del documento, si no hay rechazo.</param>
+    /// <returns>El rechazo <c>unknown_record</c>, o <see langword="null"/> si existe.</returns>
+    private ToolResult? Record(IReadOnlyDictionary<string, string> arguments, out RecordSummary found)
+    {
+        found = null!;
+        if (!long.TryParse(Text(arguments, "record"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
+            || _records.Summary(id) is not { } summary
+            || summary.Kind != HealthDeclarations.RecordKind)
+        {
+            return ToolResult.Rejected("unknown_record");
+        }
+
+        found = summary;
+        return null;
+    }
+
+    /// <summary>Comprueba que la atención existe, es un borrador y es de quien la pide.</summary>
     /// <param name="arguments">Los argumentos, con <c>record</c> y <c>by</c>.</param>
     /// <param name="draft">El resumen del borrador, si no hay rechazo.</param>
     /// <returns>El rechazo <c>unknown_record</c>, <c>not_draft</c> o <c>not_author</c>, o <see langword="null"/> si es suyo.</returns>
     private ToolResult? Draft(IReadOnlyDictionary<string, string> arguments, out RecordSummary draft)
     {
-        draft = null!;
-        if (!long.TryParse(Text(arguments, "record"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
-            || _records.Summary(id) is not { } found
-            || found.Kind != HealthDeclarations.RecordKind)
+        if (Record(arguments, out draft) is { } unknown)
         {
-            return ToolResult.Rejected("unknown_record");
+            return unknown;
         }
 
-        if (found.Status != RecordStatus.Draft)
+        if (draft.Status != RecordStatus.Draft)
         {
             return ToolResult.Rejected("not_draft");
         }
 
-        if (found.Author != Text(arguments, "by"))
+        if (draft.Author != Text(arguments, "by"))
         {
             return ToolResult.Rejected("not_author");
         }
 
-        draft = found;
         return null;
     }
 

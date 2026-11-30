@@ -3,45 +3,33 @@ using Aida.Arms.Health;
 using Aida.Arms.Health.Actions;
 using Aida.Arms.Health.Setup;
 using Aida.Engine.Actions;
-using Aida.Engine.Events;
 using Aida.Engine.Ontology;
 using Aida.Platform.Audit;
 using Aida.Platform.Identity;
 using Aida.Platform.Keys;
-using Aida.Platform.People;
 using Aida.Platform.Records;
 using Aida.Platform.Roles;
-using Aida.Platform.Sealing;
 using Aida.Platform.Storage;
 
 namespace Aida.Arms.Health.Desk;
 
-/// <summary>El mostrador de la historia clínica: lo único que usa la pantalla para leer, escribir y firmar una atención.</summary>
+/// <summary>El mostrador de la historia clínica: lo único que usa la pantalla para leer, escribir, firmar y aclarar una atención.</summary>
 /// <remarks>
-/// <para>Todo cambio pasa por la puerta del motor, y la firma además exige la contraseña de quien firma en ese mismo momento
-/// (ADR 0039). Aquí no hay ningún camino que se salte la puerta, ni que arme una petición con <c>AuthorizedBy</c> sin antes
-/// haber verificado la contraseña.</para>
-/// <para>Sigue el mostrador de la agenda: un cerrojo de proceso ordena las peticiones, y cada una tiene su conexión y su
-/// transacción. El documento, su hecho de la puerta y su línea <c>health_changed</c> se confirman juntos.</para>
+/// <para>Todo cambio pasa por la puerta del motor, y la firma y la aclaración piden además la contraseña de quien firma en ese
+/// mismo momento (ADR 0039). Aquí no hay ningún camino que se salte la puerta, ni que arme una petición con <c>AuthorizedBy</c>
+/// sin antes haber verificado la contraseña.</para>
+/// <para>Decide permisos y pide datos. La puerta, con su cerrojo y su transacción, vive en <see cref="HealthGateway"/>; la vista,
+/// en <see cref="EncounterViews"/>.</para>
 /// <para>Leer una lista o abrir una atención también deja huella (ADR 0040): <c>records_listed</c> y <c>record_viewed</c>, con
-/// la persona o el documento y nunca con el contenido. Son lecturas que escriben en la auditoría, por eso van en transacción.</para>
+/// la persona o el documento y nunca con el contenido.</para>
 /// </remarks>
 public sealed class HealthDesk
 {
-    private static readonly AgentId _owner = new(HealthDeclarations.ArmId);
-
     private readonly PlatformDatabase _database;
     private readonly AuditLog _audit;
     private readonly RoleCatalog _roles;
     private readonly UserStore _users;
-    private readonly ActionCatalog _catalog;
-    private readonly Reversibility _ceiling;
-    private readonly Sealer _sealer;
-    private readonly PersonKeys _personKeys;
-    private readonly TimeProvider _time;
-    private readonly EventLog _log = new();
-    private readonly Lock _sync = new();
-    private long _tick;
+    private readonly HealthGateway _gateway;
 
     /// <summary>Crea el mostrador.</summary>
     /// <param name="database">La base del servidor.</param>
@@ -63,11 +51,7 @@ public sealed class HealthDesk
         _roles = roles;
         _users = users;
         Template = template;
-        _catalog = catalog;
-        _ceiling = ceiling;
-        _time = time;
-        _sealer = new Sealer(machineKey);
-        _personKeys = PersonKeys.From(machineKey);
+        _gateway = new HealthGateway(database, audit, catalog, ceiling, template, machineKey, time);
     }
 
     /// <summary>Los apartados y los textos de la atención.</summary>
@@ -83,7 +67,7 @@ public sealed class HealthDesk
     /// <returns><see langword="true"/> si su rol tiene <see cref="HealthDeclarations.RecordPermission"/>.</returns>
     public bool CanRecord(UserAccount user) => user is not null && _roles.Allows(user.RoleId, HealthDeclarations.RecordPermission);
 
-    /// <summary>Si un usuario puede firmar.</summary>
+    /// <summary>Si un usuario puede firmar una atención y aclararla.</summary>
     /// <param name="user">El usuario.</param>
     /// <returns><see langword="true"/> si su rol tiene <see cref="HealthDeclarations.SignPermission"/>.</returns>
     public bool CanSign(UserAccount user) => user is not null && _roles.Allows(user.RoleId, HealthDeclarations.SignPermission);
@@ -102,9 +86,8 @@ public sealed class HealthDesk
         }
 
         var names = UserNames();
-        lock (_sync)
+        return _gateway.Locked(work =>
         {
-            using var work = HealthWork.Begin(_database, _sealer, _personKeys);
             if (work.People.Find(person) is not { } found)
             {
                 return null;
@@ -118,7 +101,7 @@ public sealed class HealthDesk
                 new Dictionary<string, string>(StringComparer.Ordinal) { ["person"] = person.ToString(CultureInfo.InvariantCulture) });
             work.Commit();
             return new EncounterList(person, found.Name, lines);
-        }
+        });
     }
 
     /// <summary>Una atención abierta, para leerla o para escribirla si es un borrador propio.</summary>
@@ -136,9 +119,8 @@ public sealed class HealthDesk
         }
 
         var names = UserNames();
-        lock (_sync)
+        return _gateway.Locked(work =>
         {
-            using var work = HealthWork.Begin(_database, _sealer, _personKeys);
             if (work.Records.Open(record) is not { } content || content.Summary.Kind != HealthDeclarations.RecordKind)
             {
                 return null;
@@ -151,6 +133,7 @@ public sealed class HealthDesk
                 return null;
             }
 
+            IReadOnlyList<RecordNote> notes = summary.Status == RecordStatus.Signed ? work.Records.Notes.For(record) : [];
             var personName = work.People.Find(summary.Person)?.Name ?? string.Empty;
             _audit.Record(work.Connection, work.Transaction, AuditKind.RecordViewed, user.Actor, workstation,
                 new Dictionary<string, string>(StringComparer.Ordinal)
@@ -159,8 +142,8 @@ public sealed class HealthDesk
                     ["person"] = summary.Person.ToString(CultureInfo.InvariantCulture),
                 });
             work.Commit();
-            return View(content, names, personName, mine);
-        }
+            return EncounterViews.Of(content, notes, names, personName, mine, Template);
+        });
     }
 
     /// <summary>Crea un borrador de atención para una persona.</summary>
@@ -172,8 +155,12 @@ public sealed class HealthDesk
     public ToolResult Create(UserAccount user, string workstation, long person, string? reference)
     {
         ArgumentNullException.ThrowIfNull(user);
-        if (!CanRecord(user)) return ToolResult.Rejected("forbidden");
-        return Run(user, workstation, "crear_atencion",
+        if (!CanRecord(user))
+        {
+            return ToolResult.Rejected("forbidden");
+        }
+
+        return _gateway.Run(user, workstation, "crear_atencion",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["person"] = person.ToString(CultureInfo.InvariantCulture),
@@ -195,8 +182,12 @@ public sealed class HealthDesk
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(fields);
-        if (!CanRecord(user)) return ToolResult.Rejected("forbidden");
-        return Run(user, workstation, "guardar_atencion",
+        if (!CanRecord(user))
+        {
+            return ToolResult.Rejected("forbidden");
+        }
+
+        return _gateway.Run(user, workstation, "guardar_atencion",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["record"] = record.ToString(CultureInfo.InvariantCulture),
@@ -220,76 +211,78 @@ public sealed class HealthDesk
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(password);
-        if (!CanSign(user)) return ToolResult.Rejected("forbidden");
-
-        UserAccount verified;
-        try
+        if (!CanSign(user))
         {
-            verified = _users.Verify(user.UserName, password);
-        }
-        catch (IdentityException exception)
-        {
-            return ToolResult.Rejected(exception.Error == IdentityError.Wait ? "wait" : "bad_password");
+            return ToolResult.Rejected("forbidden");
         }
 
-        if (verified.Id != user.Id) return ToolResult.Rejected("bad_password");
+        if (Verify(user, password) is { } rejection)
+        {
+            return rejection;
+        }
 
-        return Run(user, workstation, "firmar_atencion",
+        return _gateway.Run(user, workstation, "firmar_atencion",
             new Dictionary<string, string>(StringComparer.Ordinal) { ["record"] = record.ToString(CultureInfo.InvariantCulture) },
             new Dictionary<string, string>(StringComparer.Ordinal),
             authorizedBy: user.Actor.Id);
     }
 
-    /// <summary>Los hechos de la puerta, en JSON canónico; para los tests.</summary>
-    internal IReadOnlyList<string> EventLines()
+    /// <summary>Añade a una atención firmada una nota aclaratoria, que nace firmada con la contraseña de quien la escribe.</summary>
+    /// <param name="user">Quien la escribe; el de la sesión.</param>
+    /// <param name="workstation">Desde qué puesto.</param>
+    /// <param name="record">La atención firmada.</param>
+    /// <param name="text">Qué se aclara.</param>
+    /// <param name="reason">Por qué.</param>
+    /// <param name="password">La contraseña de quien la escribe, tal como se escribió.</param>
+    /// <returns>Cómo acabó. Sin <see cref="HealthDeclarations.SignPermission"/>, <c>forbidden</c>; con una contraseña que no es la
+    /// suya, <c>bad_password</c>; tras demasiados intentos, <c>wait</c>. En esos casos no se arma la petición.</returns>
+    /// <remarks>Cualquiera con el permiso de firmar aclara, no solo el autor: la nota lleva su propio autor y su propia firma. El
+    /// texto y el motivo van a la herramienta por su constructor; la puerta solo recibe la huella (ADR 0029).</remarks>
+    public ToolResult AddNote(UserAccount user, string workstation, long record, string text, string reason, string password)
     {
-        lock (_sync)
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(reason);
+        ArgumentNullException.ThrowIfNull(password);
+        if (!CanSign(user))
         {
-            return [.. _log.Select(recorded => recorded.ToJson())];
+            return ToolResult.Rejected("forbidden");
         }
-    }
 
-    private ToolResult Run(UserAccount user, string workstation, string action, Dictionary<string, string> arguments,
-        IReadOnlyDictionary<string, string> fields, string? authorizedBy)
-    {
-        var by = user.Actor.Id;
-        arguments["by"] = by;
-        lock (_sync)
+        if (Verify(user, password) is { } rejection)
         {
-            using var work = HealthWork.Begin(_database, _sealer, _personKeys);
-            var tool = new HealthTool(work.Records, work.People, Template, fields, workstation, _time);
-            var gate = new ActionGate(_catalog, _ceiling, tool, _log, _owner, () => ++_tick);
-            var result = gate.Submit(new ActionRequest(new ActionId(action), arguments, by, authorizedBy));
-            if (result.Status == ToolStatus.Done)
+            return rejection;
+        }
+
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["reason"] = reason };
+        return _gateway.Run(user, workstation, "aclarar_atencion",
+            new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                var record = long.Parse(result.Data["record"], NumberStyles.Integer, CultureInfo.InvariantCulture);
-                var person = work.Records.Summary(record)!.Person;
-                _audit.Record(work.Connection, work.Transaction, HealthDeclarations.Changed, user.Actor, workstation,
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["action"] = action,
-                        ["record"] = result.Data["record"],
-                        ["person"] = person.ToString(CultureInfo.InvariantCulture),
-                    });
-                work.Commit();
-            }
-
-            return result;
-        }
+                ["record"] = record.ToString(CultureInfo.InvariantCulture),
+                ["note_digest"] = RecordFields.Digest(fields),
+            },
+            fields,
+            authorizedBy: user.Actor.Id);
     }
 
-    private EncounterView View(RecordContent content, IReadOnlyDictionary<string, string> names, string personName, bool mine)
+    /// <summary>Los hechos de la puerta, en JSON canónico; para los tests.</summary>
+    internal IReadOnlyList<string> EventLines() => _gateway.EventLines();
+
+    /// <summary>Comprueba la contraseña de quien firma: la de la cuenta de su sesión, y no otra.</summary>
+    /// <param name="user">Quien firma.</param>
+    /// <param name="password">La contraseña escrita.</param>
+    /// <returns>El rechazo <c>wait</c> o <c>bad_password</c>, o <see langword="null"/> si es la suya.</returns>
+    private ToolResult? Verify(UserAccount user, string password)
     {
-        var summary = content.Summary;
-        var fields = Template.Sections
-            .Select(section => KeyValuePair.Create(section, content.Fields.GetValueOrDefault(section.Id, string.Empty)))
-            .ToList();
-        IReadOnlyList<EncounterSection> missing = summary.Status == RecordStatus.Draft
-            ? [.. fields.Where(pair => pair.Key.Required && pair.Value.Trim().Length == 0).Select(pair => pair.Key)]
-            : [];
-        return new EncounterView(summary.Id, summary.Person, personName, summary.Status,
-            names.GetValueOrDefault(summary.Author, summary.Author), summary.CreatedAt, summary.SignedAt, content.ContentHash,
-            fields, missing, summary.Status == RecordStatus.Draft && mine);
+        try
+        {
+            var verified = _users.Verify(user.UserName, password);
+            return verified.Id == user.Id ? null : ToolResult.Rejected("bad_password");
+        }
+        catch (IdentityException exception)
+        {
+            return ToolResult.Rejected(exception.Error == IdentityError.Wait ? "wait" : "bad_password");
+        }
     }
 
     private IReadOnlyDictionary<string, string> UserNames() =>
