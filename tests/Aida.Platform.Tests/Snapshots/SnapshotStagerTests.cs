@@ -148,11 +148,11 @@ public sealed class SnapshotStagerTests
     {
         using var env = new ServerEnv("test-version", new DevelopmentKeyProtector());
 
-        // user_version = 5 (mayor a Schema.Version = 4)
+        // user_version = 6 (mayor a Schema.Version = 5)
         using var sTooNew = CreateTar(b =>
         {
             b.AddManifest(2);
-            b.AddCustomDatabase(conn => { using var c = conn.CreateCommand(); c.CommandText = "PRAGMA user_version = 5;"; c.ExecuteNonQuery(); });
+            b.AddCustomDatabase(conn => { using var c = conn.CreateCommand(); c.CommandText = "PRAGMA user_version = 6;"; c.ExecuteNonQuery(); });
             b.AddKey();
         });
         var stager = new SnapshotStager(env.Paths, env.Protector, new Dictionary<string, int>());

@@ -38,8 +38,13 @@ public sealed class EncounterTemplateTests
         Assert.NotEmpty(template["save_button"]);
         Assert.NotEmpty(template["sign_button"]);
         Assert.NotEmpty(template["password_label"]);
+        Assert.NotEmpty(template["notes_title"]);
+        Assert.NotEmpty(template["note_add"]);
+        Assert.NotEmpty(template["note_sign"]);
 
         Assert.Equal(template["reason_bad_password"], template.Reason("bad_password"));
+        Assert.Equal(template["reason_missing_note"], template.Reason("missing_note"));
+        Assert.Equal(template["reason_not_signed"], template.Reason("not_signed"));
         Assert.Equal(template["reason_failed"], template.Reason("motivo_inexistente"));
     }
 
