@@ -18,6 +18,27 @@ public static class RecordFields
     /// <summary>El formato de las fechas que se guardan y se firman: con su desfase, para que se reconstruyan igual.</summary>
     internal const string DateFormat = "yyyy-MM-dd'T'HH:mm:sszzz";
 
+    /// <summary>Un instante en el formato que se guarda y se firma.</summary>
+    internal static string Stamp(DateTimeOffset at) => at.ToString(DateFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>Lee un instante guardado en el formato de <see cref="DateFormat"/>.</summary>
+    internal static DateTimeOffset ParseStamp(string text) => DateTimeOffset.ParseExact(text, DateFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>Lee la forma canónica de vuelta a los campos.</summary>
+    /// <param name="canonical">El texto que devolvió <see cref="Canonical"/>, ya descifrado.</param>
+    /// <returns>Los campos, por su nombre.</returns>
+    internal static Dictionary<string, string> Parse(string canonical)
+    {
+        using var document = JsonDocument.Parse(canonical);
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            fields[property.Name] = property.Value.GetString()!;
+        }
+
+        return fields;
+    }
+
     /// <summary>Los campos en JSON canónico: un objeto con las claves en orden ordinal, solo textos, sin espacios.</summary>
     /// <param name="fields">Los campos, por su nombre.</param>
     /// <returns>La forma canónica, como texto.</returns>

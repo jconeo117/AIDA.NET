@@ -7,7 +7,7 @@ namespace Aida.Platform.Tests.Storage;
 public sealed class PlatformDatabaseTests
 {
     [Fact]
-    public void Crea_el_esquema_en_la_version_4()
+    public void Crea_el_esquema_en_la_version_5()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "aida-schema-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(tempDir);
@@ -20,7 +20,7 @@ public sealed class PlatformDatabaseTests
                 using var cmdVer = conn.CreateCommand();
                 cmdVer.CommandText = "PRAGMA user_version;";
                 var ver = (long)cmdVer.ExecuteScalar()!;
-                Assert.Equal(4, ver);
+                Assert.Equal(5, ver);
 
                 using var cmdTables = conn.CreateCommand();
                 cmdTables.CommandText = "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;";
@@ -36,6 +36,7 @@ public sealed class PlatformDatabaseTests
                 Assert.Contains("arm_schema", tables);
                 Assert.Contains("people", tables);
                 Assert.Contains("records", tables);
+                Assert.Contains("record_notes", tables);
             }
         }
         finally
@@ -92,17 +93,17 @@ public sealed class PlatformDatabaseTests
         var dbPath = Path.Combine(tempDir, "aida.db");
         try
         {
-            // Creamos un archivo SQLite con versión 5
+            // Creamos un archivo SQLite con versión 6
             using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
             {
                 conn.Open();
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "PRAGMA user_version = 5;";
+                cmd.CommandText = "PRAGMA user_version = 6;";
                 cmd.ExecuteNonQuery();
             }
 
             var ex = Assert.Throws<InvalidOperationException>(() => new PlatformDatabase(dbPath));
-            Assert.Contains("la base de datos es de la versión 5 y este AIDA solo conoce hasta la 4", ex.Message);
+            Assert.Contains("la base de datos es de la versión 6 y este AIDA solo conoce hasta la 5", ex.Message);
         }
         finally
         {
@@ -115,7 +116,7 @@ public sealed class PlatformDatabaseTests
     }
 
     [Fact]
-    public void Un_archivo_de_la_version_1_sube_a_la_4()
+    public void Un_archivo_de_la_version_1_sube_a_la_5()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "aida-migrate-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(tempDir);
@@ -154,7 +155,7 @@ public sealed class PlatformDatabaseTests
             {
                 using var cmdVer = conn.CreateCommand();
                 cmdVer.CommandText = "PRAGMA user_version;";
-                Assert.Equal(4L, (long)cmdVer.ExecuteScalar()!);
+                Assert.Equal(5L, (long)cmdVer.ExecuteScalar()!);
 
                 using var cmdTables = conn.CreateCommand();
                 cmdTables.CommandText = "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;";
@@ -170,6 +171,7 @@ public sealed class PlatformDatabaseTests
                 Assert.Contains("ledger", tables);
                 Assert.Contains("people", tables);
                 Assert.Contains("records", tables);
+                Assert.Contains("record_notes", tables);
 
                 using var cmdUser = conn.CreateCommand();
                 cmdUser.CommandText = "SELECT count(*) FROM users WHERE user_name = 'u1';";
@@ -187,7 +189,7 @@ public sealed class PlatformDatabaseTests
     }
 
     [Fact]
-    public void Un_archivo_de_la_version_3_sube_a_la_4_sin_tocar_people()
+    public void Un_archivo_de_la_version_3_sube_a_la_5_sin_tocar_people()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "aida-migrate-v3-" + Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(tempDir);
@@ -243,7 +245,7 @@ public sealed class PlatformDatabaseTests
             {
                 using var cmdVer = conn.CreateCommand();
                 cmdVer.CommandText = "PRAGMA user_version;";
-                Assert.Equal(4L, (long)cmdVer.ExecuteScalar()!);
+                Assert.Equal(5L, (long)cmdVer.ExecuteScalar()!);
 
                 using var cmdCount = conn.CreateCommand();
                 cmdCount.CommandText = "SELECT count(*) FROM people WHERE id = 1;";
@@ -252,6 +254,10 @@ public sealed class PlatformDatabaseTests
                 using var cmdRecords = conn.CreateCommand();
                 cmdRecords.CommandText = "SELECT count(*) FROM records;";
                 Assert.Equal(0L, (long)cmdRecords.ExecuteScalar()!);
+
+                using var cmdNotes = conn.CreateCommand();
+                cmdNotes.CommandText = "SELECT count(*) FROM record_notes;";
+                Assert.Equal(0L, (long)cmdNotes.ExecuteScalar()!);
             }
         }
         finally

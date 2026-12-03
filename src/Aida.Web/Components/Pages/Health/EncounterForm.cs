@@ -11,6 +11,12 @@ public sealed class EncounterForm
     /// <summary>La contraseña de quien firma; solo tiene sentido en el paso <c>sign</c>.</summary>
     public string? Password { get; set; }
 
-    /// <summary>El paso que pulsó quien escribe: <c>save</c>, <c>review</c> o <c>sign</c>.</summary>
+    /// <summary>Lo que se aclara en una nota aclaratoria de una atención firmada.</summary>
+    public string? NoteText { get; set; }
+
+    /// <summary>El motivo de la nota aclaratoria.</summary>
+    public string? NoteReason { get; set; }
+
+    /// <summary>El paso que pulsó quien escribe: <c>save</c>, <c>review</c>, <c>sign</c> o <c>note</c>.</summary>
     public string? Step { get; set; }
 }

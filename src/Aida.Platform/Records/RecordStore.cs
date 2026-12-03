@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Aida.Platform.Sealing;
 using Microsoft.Data.Sqlite;
 
@@ -30,7 +29,13 @@ public sealed class RecordStore
         _connection = connection;
         _transaction = transaction;
         _sealer = sealer;
+        Notes = new RecordNoteStore(connection, transaction, sealer);
     }
+
+    /// <summary>Las notas aclaratorias de los documentos, dentro de la misma transacción.</summary>
+    /// <remarks>Con la misma conexión y la misma transacción que los documentos: una nota y el documento que aclara se
+    /// confirman juntos, o no se confirma ninguno (ADR 0040).</remarks>
+    public RecordNoteStore Notes { get; }
 
     /// <summary>Crea un borrador vacío.</summary>
     /// <param name="kind">La clase de documento.</param>
@@ -52,7 +57,7 @@ public sealed class RecordStore
         command.Parameters.AddWithValue("$content", _sealer.Seal(RecordFields.Canonical(new Dictionary<string, string>(StringComparer.Ordinal))));
         command.Parameters.AddWithValue("$author", author);
         command.Parameters.AddWithValue("$reference", (object?)reference ?? DBNull.Value);
-        command.Parameters.AddWithValue("$at", Stamp(at));
+        command.Parameters.AddWithValue("$at", RecordFields.Stamp(at));
         return (long)command.ExecuteScalar()!;
     }
 
@@ -68,7 +73,7 @@ public sealed class RecordStore
     {
         using var command = Command("UPDATE records SET content = $content, updated_at = $at WHERE id = $id AND status = 'draft';");
         command.Parameters.AddWithValue("$content", _sealer.Seal(RecordFields.Canonical(fields)));
-        command.Parameters.AddWithValue("$at", Stamp(at));
+        command.Parameters.AddWithValue("$at", RecordFields.Stamp(at));
         command.Parameters.AddWithValue("$id", id);
         if (command.ExecuteNonQuery() == 0)
         {
@@ -100,7 +105,7 @@ public sealed class RecordStore
             WHERE id = $id AND status = 'draft';
             """);
         command.Parameters.AddWithValue("$hash", hash);
-        command.Parameters.AddWithValue("$at", Stamp(at));
+        command.Parameters.AddWithValue("$at", RecordFields.Stamp(at));
         command.Parameters.AddWithValue("$workstation", workstation);
         command.Parameters.AddWithValue("$id", id);
         if (command.ExecuteNonQuery() == 0)
@@ -140,7 +145,7 @@ public sealed class RecordStore
         }
 
         var summary = ReadSummary(reader);
-        var fields = ReadFields(_sealer.Open((byte[])reader[9]));
+        var fields = RecordFields.Parse(_sealer.Open((byte[])reader[9]));
         var hash = reader.IsDBNull(10) ? null : reader.GetString(10);
         return new RecordContent(summary, fields, hash);
     }
@@ -166,18 +171,6 @@ public sealed class RecordStore
         return found;
     }
 
-    private static Dictionary<string, string> ReadFields(string canonical)
-    {
-        using var document = JsonDocument.Parse(canonical);
-        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var property in document.RootElement.EnumerateObject())
-        {
-            fields[property.Name] = property.Value.GetString()!;
-        }
-
-        return fields;
-    }
-
     private static RecordSummary ReadSummary(SqliteDataReader reader) => new(
         reader.GetInt64(0),
         reader.GetString(1),
@@ -185,14 +178,9 @@ public sealed class RecordStore
         reader.GetString(3) == "signed" ? RecordStatus.Signed : RecordStatus.Draft,
         reader.GetString(4),
         reader.IsDBNull(5) ? null : reader.GetString(5),
-        ParseStamp(reader.GetString(6)),
-        ParseStamp(reader.GetString(7)),
-        reader.IsDBNull(8) ? null : ParseStamp(reader.GetString(8)));
-
-    private static string Stamp(DateTimeOffset at) => at.ToString(RecordFields.DateFormat, CultureInfo.InvariantCulture);
-
-    private static DateTimeOffset ParseStamp(string text) =>
-        DateTimeOffset.ParseExact(text, RecordFields.DateFormat, CultureInfo.InvariantCulture);
+        RecordFields.ParseStamp(reader.GetString(6)),
+        RecordFields.ParseStamp(reader.GetString(7)),
+        reader.IsDBNull(8) ? null : RecordFields.ParseStamp(reader.GetString(8)));
 
     private Exception Refused(long id) => Summary(id) is null
         ? new KeyNotFoundException($"no hay documento {id}")

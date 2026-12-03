@@ -32,15 +32,23 @@
   documento (`record_viewed`), con la persona y el documento, nunca con el contenido.
 - **Un campo obligatorio vacío** se firma con el texto que el brazo declara en su pack («No consta.»). Antes de pedir
   la contraseña, la pantalla avisa de cuáles son.
-- **Las notas aclaratorias y la retención** son de la unidad siguiente (N017). Ningún documento llega a un paciente
-  real antes.
+- **Lo firmado se corrige con una nota aclaratoria** (N017, tabla `record_notes`, esquema 5):
+  - una nota nace firmada: se escribe y se firma en el mismo paso, con la contraseña de su autor
+    ([0039](0039-autorizar-lo-irreversible.md));
+  - lleva dos campos, el texto y el motivo;
+  - la puede escribir cualquiera con el permiso de firmar del brazo, no solo el autor del documento;
+  - su huella incluye la del documento que aclara, así que queda atada a lo que se firmó;
+  - unos *triggers* impiden una nota sobre un borrador y cualquier `UPDATE` o `DELETE` de una nota.
+- **La retención** (cuánto se conserva y qué pasa al vencer) entra cuando el abogado diga qué hacer al final del plazo
+  (ruta 141, A5). Hasta entonces nada se borra, y no hay nada que la lea.
 
 ## Consecuencias
 - La historia clínica, y más adelante otros documentos de otros rubros, comparten la firma, la inalterabilidad y el
   registro de accesos.
 - La plataforma conoce «documento», «campo» y «firma», no «historia» ni «diagnóstico»
   ([0002](0002-agnosticismo-de-dominio.md)).
-- Corregir algo firmado no es posible hasta N017. Hasta entonces no hay piloto (ruta 82).
+- Desde N017, una corrección se suma a lo firmado y no lo cambia: quien lee la atención ve el original y sus notas, en
+  orden.
 - Leer una lista de documentos deja una línea en la auditoría: la auditoría crece con el uso, y es lo que se pide.
 
 ## Cómo se hace cumplir

@@ -238,4 +238,48 @@ public sealed class HealthToolTests : IDisposable
         Assert.Equal("No consta.", signed.Fields["diagnostico"]);
         Assert.Equal("No consta.", signed.Fields["plan"]);
     }
+
+    [Fact]
+    public void Aclarar_atencion_rechaza_por_orden_y_anade_nota()
+    {
+        var person = CreateCompletePerson();
+        var draftId = _records.CreateDraft(HealthDeclarations.RecordKind, person, "prof1", null, _time.Now);
+        var signedId = _records.CreateDraft(HealthDeclarations.RecordKind, person, "prof1", null, _time.Now);
+        _records.Sign(signedId, "ws", _time.Now);
+
+        var fields = new Dictionary<string, string> { ["text"] = "  Texto aclaratorio  ", ["reason"] = "  Motivo válido  " };
+        var digest = RecordFields.Digest(fields);
+        var tool = CreateTool(fields, "ws-nota");
+
+        // 1. unknown_record (no existe o distinto RecordKind)
+        var otherKindId = _records.CreateDraft("otro_tipo", person, "prof1", null, _time.Now);
+        Assert.Equal("unknown_record", tool.Execute(new ActionId("aclarar_atencion"),
+            new Dictionary<string, string> { ["record"] = "9999", ["by"] = "prof2", ["note_digest"] = digest }).Reason);
+        Assert.Equal("unknown_record", tool.Execute(new ActionId("aclarar_atencion"),
+            new Dictionary<string, string> { ["record"] = otherKindId.ToString(), ["by"] = "prof2", ["note_digest"] = digest }).Reason);
+
+        // 2. not_signed
+        Assert.Equal("not_signed", tool.Execute(new ActionId("aclarar_atencion"),
+            new Dictionary<string, string> { ["record"] = draftId.ToString(), ["by"] = "prof2", ["note_digest"] = digest }).Reason);
+
+        // 3. missing_note
+        var emptyTool = CreateTool(new Dictionary<string, string> { ["text"] = "Texto", ["reason"] = "   " }, "ws-nota");
+        Assert.Equal("missing_note", emptyTool.Execute(new ActionId("aclarar_atencion"),
+            new Dictionary<string, string> { ["record"] = signedId.ToString(), ["by"] = "prof2", ["note_digest"] = "x" }).Reason);
+
+        // 4. bad_digest
+        Assert.Equal("bad_digest", tool.Execute(new ActionId("aclarar_atencion"),
+            new Dictionary<string, string> { ["record"] = signedId.ToString(), ["by"] = "prof2", ["note_digest"] = "bad" }).Reason);
+
+        // 5. Éxito: cualquiera puede aclarar una atención firmada y recorta texto y motivo
+        var done = tool.Execute(new ActionId("aclarar_atencion"),
+            new Dictionary<string, string> { ["record"] = signedId.ToString(), ["by"] = "prof2", ["note_digest"] = digest });
+        Assert.Equal(ToolStatus.Done, done.Status);
+        Assert.Equal(signedId.ToString(), done.Data["record"]);
+        var notes = _records.Notes.For(signedId);
+        var note = Assert.Single(notes);
+        Assert.Equal(note.Id.ToString(), done.Data["note"]);
+        Assert.Equal("Texto aclaratorio", note.Fields["text"]);
+        Assert.Equal("Motivo válido", note.Fields["reason"]);
+    }
 }

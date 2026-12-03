@@ -13,3 +13,4 @@ actions:
   - {id: "crear_atencion", reversibility: "reversible"}
   - {id: "guardar_atencion", reversibility: "reversible"}
   - {id: "firmar_atencion", reversibility: "irreversible"}
+  - {id: "aclarar_atencion", reversibility: "irreversible"}
