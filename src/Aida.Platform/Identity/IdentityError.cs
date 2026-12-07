@@ -37,4 +37,7 @@ public enum IdentityError
 
     /// <summary>Ya hay usuarios: el primer administrador solo se crea una vez.</summary>
     AlreadyInitialized,
+
+    /// <summary>El registro profesional es demasiado largo.</summary>
+    RegistrationFormat,
 }

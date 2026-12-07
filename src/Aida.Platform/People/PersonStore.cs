@@ -16,7 +16,7 @@ namespace Aida.Platform.People;
 /// </remarks>
 public sealed class PersonStore
 {
-    private const string _select = "SELECT id, name, phone, document_type, document_number, birth_date, sex FROM people";
+    private const string _select = "SELECT id, name, phone, document_type, document_number, birth_date, sex, occupation, address, payer FROM people";
     private const string _dateFormat = "yyyy-MM-dd";
 
     private readonly SqliteConnection _connection;
@@ -115,7 +115,7 @@ public sealed class PersonStore
         }
     }
 
-    /// <summary>Sustituye los datos opcionales de una persona: el documento, la fecha y el sexo.</summary>
+    /// <summary>Sustituye los datos opcionales de una persona: el documento, la fecha, el sexo, la ocupación, la dirección y quién paga.</summary>
     /// <param name="id">El identificador.</param>
     /// <param name="details">Los datos nuevos; lo que sea <see langword="null"/> se borra.</param>
     /// <exception cref="KeyNotFoundException">Si no hay ninguna persona con ese id.</exception>
@@ -125,13 +125,17 @@ public sealed class PersonStore
     {
         using var command = Command("""
             UPDATE people SET document_type = $type, document_number = $number, document_index = $document,
-                birth_date = $birth, sex = $sex WHERE id = $id;
+                birth_date = $birth, sex = $sex, occupation = $occupation, address = $address, payer = $payer
+                WHERE id = $id;
             """);
         command.Parameters.AddWithValue("$type", (object?)details.DocumentType ?? DBNull.Value);
         command.Parameters.AddWithValue("$number", Optional(SealOrNull(details.DocumentNumber)));
         command.Parameters.AddWithValue("$document", (object?)DocumentIndexOrNull(details) ?? DBNull.Value);
         command.Parameters.AddWithValue("$birth", Optional(SealOrNull(details.BirthDate?.ToString(_dateFormat, CultureInfo.InvariantCulture))));
         command.Parameters.AddWithValue("$sex", Optional(SealOrNull(details.Sex)));
+        command.Parameters.AddWithValue("$occupation", Optional(SealOrNull(details.Occupation)));
+        command.Parameters.AddWithValue("$address", Optional(SealOrNull(details.Address)));
+        command.Parameters.AddWithValue("$payer", Optional(SealOrNull(details.Payer)));
         command.Parameters.AddWithValue("$id", id);
         if (command.ExecuteNonQuery() == 0)
         {
@@ -169,7 +173,10 @@ public sealed class PersonStore
             reader.IsDBNull(3) ? null : reader.GetString(3),
             reader.IsDBNull(4) ? null : _sealer.Open((byte[])reader[4]),
             reader.IsDBNull(5) ? null : DateOnly.ParseExact(_sealer.Open((byte[])reader[5]), _dateFormat, CultureInfo.InvariantCulture),
-            reader.IsDBNull(6) ? null : _sealer.Open((byte[])reader[6])));
+            reader.IsDBNull(6) ? null : _sealer.Open((byte[])reader[6]),
+            reader.IsDBNull(7) ? null : _sealer.Open((byte[])reader[7]),
+            reader.IsDBNull(8) ? null : _sealer.Open((byte[])reader[8]),
+            reader.IsDBNull(9) ? null : _sealer.Open((byte[])reader[9])));
 
     private byte[]? SealOrNull(string? text) => text is null ? null : _sealer.Seal(text);
 

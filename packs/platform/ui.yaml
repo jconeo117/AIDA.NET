@@ -81,6 +81,10 @@ shell:
   launcher_link: "Inicio"
   reset_button: "Restablecer contraseña"
   reset_done: "Contraseña restablecida."
+  users_registration: "Registro profesional"
+  registration_button: "Guardar registro profesional"
+  registration_done: "Registro profesional guardado."
+  identity_registration_format: "El registro profesional tiene como máximo 40 caracteres."
   # Copia de seguridad de la configuración (78d).
   snapshot_title: "Copia de seguridad"
   snapshot_text: "Guarda en un archivo cifrado con una frase la base de datos de AIDA, su configuración y la clave del equipo. Sin esta copia, si se pierde este equipo se pierde todo lo guardado. Guarde el archivo fuera de este equipo (una memoria USB) y la frase aparte: con los dos se puede leer todo."
