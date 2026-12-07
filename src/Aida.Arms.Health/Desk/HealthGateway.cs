@@ -88,7 +88,7 @@ internal sealed class HealthGateway
         lock (_sync)
         {
             using var work = HealthWork.Begin(_database, _sealer, _personKeys);
-            var tool = new HealthTool(work.Records, work.People, _template, fields, workstation, _time);
+            var tool = new HealthTool(work.Records, work.People, _template, fields, workstation, _time, user);
             var gate = new ActionGate(_catalog, _ceiling, tool, _log, _owner, () => ++_tick);
             var result = gate.Submit(new ActionRequest(new ActionId(action), arguments, by, authorizedBy));
             if (result.Status == ToolStatus.Done)
