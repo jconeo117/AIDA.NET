@@ -4,7 +4,7 @@ using Aida.Platform.People;
 
 namespace Aida.Arms.Agenda.Actions;
 
-/// <summary>Los datos opcionales de una persona que se cambian desde su ficha: el documento, la fecha de nacimiento y el sexo (N015, D6).</summary>
+/// <summary>Los datos opcionales de una persona que se cambian desde su ficha: el documento, la fecha de nacimiento, el sexo, la ocupación, la dirección y quién paga (N015, D6; N018).</summary>
 /// <remarks>
 /// <para>Las reglas van en el orden de D6, y la primera que falla es la que se explica a quien pidió. Un campo que no llega en
 /// la petición no cambia; uno que llega vacío se borra. Así una ficha que no muestra un campo no lo borra por no mandarlo, y
@@ -19,6 +19,9 @@ internal static class ContactDetails
 
     /// <summary>El número más largo de documento que se acepta, sin separadores.</summary>
     internal const int MaxDocumentLength = 20;
+
+    /// <summary>El número más largo de un dato de texto libre (ocupación, dirección o aseguradora), tras recortar.</summary>
+    internal const int MaxDetailLength = 200;
 
     private const string BirthFormat = "yyyy-MM-dd";
 
@@ -43,7 +46,22 @@ internal static class ContactDetails
             return birthRejection;
         }
 
-        return Sex(catalog, arguments, afterBirth, out details);
+        if (Sex(catalog, arguments, afterBirth, out var afterSex) is { } sexRejection)
+        {
+            return sexRejection;
+        }
+
+        if (FreeText(arguments, "occupation", afterSex, (data, value) => data with { Occupation = value }, out var afterOccupation) is { } occupationRejection)
+        {
+            return occupationRejection;
+        }
+
+        if (FreeText(arguments, "address", afterOccupation, (data, value) => data with { Address = value }, out var afterAddress) is { } addressRejection)
+        {
+            return addressRejection;
+        }
+
+        return FreeText(arguments, "payer", afterAddress, (data, value) => data with { Payer = value }, out details);
     }
 
     private static ToolResult? Document(PersonStore people, PersonCatalog catalog, long person, IReadOnlyDictionary<string, string> arguments, PersonDetails current, out PersonDetails updated)
@@ -141,6 +159,31 @@ internal static class ContactDetails
         }
 
         updated = current with { Sex = text };
+        return null;
+    }
+
+    private static ToolResult? FreeText(IReadOnlyDictionary<string, string> arguments, string key, PersonDetails current,
+        Func<PersonDetails, string?, PersonDetails> set, out PersonDetails updated)
+    {
+        updated = current;
+        if (!arguments.TryGetValue(key, out var text))
+        {
+            return null;
+        }
+
+        text = text.Trim();
+        if (text.Length == 0)
+        {
+            updated = set(current, null);
+            return null;
+        }
+
+        if (text.Length > MaxDetailLength)
+        {
+            return ToolResult.Rejected("detail_too_long");
+        }
+
+        updated = set(current, text);
         return null;
     }
 }
