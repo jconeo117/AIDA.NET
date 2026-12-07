@@ -6,9 +6,16 @@
     y registro de cada acceso.
   - **N017** trae las notas aclaratorias: cualquier profesional con `health.sign` aclara una atención firmada con un
     texto y un motivo, y la firma con su contraseña al escribirla. La retención entra con la respuesta A5 del abogado.
-  - Después: N018 (examen oftalmológico estructurado y fórmula de lentes), N019
-    (CIE-10 oficial y CUPS) y, en M5, el dictado.
-- **ADR:** [0002](../adr/0002-agnosticismo-de-dominio.md), [0007](../adr/0007-autoridad-y-puerta-de-herramientas.md), [0011](../adr/0011-brazos-y-comunicacion.md), [0013](../adr/0013-python-como-oraculo.md), [0021](../adr/0021-local-primero-y-salidas-autorizadas.md), [0022](../adr/0022-facturacion-con-emisor-externo.md), [0038](../adr/0038-la-persona-en-la-plataforma.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md)
+  - **N018** trae la identificación y la firma con registro profesional: crear y firmar exigen la identificación de
+    A8, firmar exige el registro profesional, y lo firmado guarda una copia de quién era la persona y quién firmó
+    ([0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)).
+  - Después:
+    - N019, el examen de oftalmología (plantilla 2, por ojo, agudeza visual y presión intraocular);
+    - N020, la fórmula de lentes;
+    - N021, CIE-10 y RIPS de lo institucional;
+    - N022, el consentimiento de la dilatación;
+    - en M5, el dictado.
+- **ADR:** [0002](../adr/0002-agnosticismo-de-dominio.md), [0007](../adr/0007-autoridad-y-puerta-de-herramientas.md), [0011](../adr/0011-brazos-y-comunicacion.md), [0013](../adr/0013-python-como-oraculo.md), [0021](../adr/0021-local-primero-y-salidas-autorizadas.md), [0022](../adr/0022-facturacion-con-emisor-externo.md), [0038](../adr/0038-la-persona-en-la-plataforma.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md), [0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)
 
 ## Responsabilidad
 La atención clínica:
@@ -35,7 +42,7 @@ puertos de captura por interfaz, nunca `Aida.Capture` directamente.
 |---|---|---|
 | `Aida.Arms.Health` | `HealthDeclarations` | El id del brazo, sus permisos, su clase de hecho (`health_changed`) y su clase de documento |
 | `Aida.Arms.Health.Setup` | `HealthManifest`, `EncounterTemplate`, `EncounterSection` | Las acciones de `arm.yaml` y los apartados de la atención, con sus textos |
-| `Aida.Arms.Health.Desk` | `HealthDesk`, `EncounterList`, `EncounterView`, `EncounterLine`, `EncounterNote` | Ver las atenciones de una persona, abrir una, escribir el borrador, firmarlo y aclararlo, siempre con la contraseña |
+| `Aida.Arms.Health.Desk` | `HealthDesk`, `EncounterList`, `EncounterView`, `EncounterLine`, `EncounterNote`, `EncounterIdentity` | Ver las atenciones de una persona, abrir una, escribir el borrador, firmarlo y aclararlo, siempre con la contraseña |
 
 ## Lo que no hace
 - No referencia otro brazo (agenda, facturación, inventario) ni ningún adaptador. La cita atendida de la que sale una
