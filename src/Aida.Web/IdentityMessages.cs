@@ -27,6 +27,7 @@ internal static class IdentityMessages
         IdentityError.Forbidden => text["identity_forbidden"],
         IdentityError.LastAdministrator => text["identity_last_administrator"],
         IdentityError.AlreadyInitialized => text["identity_already_initialized"],
+        IdentityError.RegistrationFormat => text["identity_registration_format"],
         _ => throw new ArgumentOutOfRangeException(nameof(exception), exception.Error, "error de identidad sin texto"),
     };
 }

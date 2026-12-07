@@ -19,6 +19,7 @@
             <td>@user.UserName</td>
             <td>@(Roles.Roles.FirstOrDefault(r => r.Id == user.RoleId)?.Label ?? user.RoleId)</td>
             <td>@(user.Active ? string.Empty : Text["users_inactive"])</td>
+            <td>@(user.ProfessionalRegistration ?? "—")</td>
         </tr>
     }
 </table>
@@ -41,6 +42,8 @@
     <InputText type="password" @bind-Value="Target.Password" autocomplete="new-password" />
     <button type="submit" name="Target.Action" value="reset">@Text["reset_button"]</button>
     <button type="submit" name="Target.Action" value="disable">@Text["users_disable"]</button>
+    <label>@Text["users_registration"] <InputText @bind-Value="Target.Registration" /></label>
+    <button type="submit" name="Target.Action" value="registration">@Text["registration_button"]</button>
 </EditForm>
 
 @code {
@@ -68,6 +71,10 @@
         if (Target.Action == "disable")
         {
             Run(() => Store.Disable(ActorId, AidaWebApp.Workstation(Http), Target.UserId), "users_disabled");
+        }
+        else if (Target.Action == "registration")
+        {
+            Run(() => Store.SetRegistration(ActorId, AidaWebApp.Workstation(Http), Target.UserId, Target.Registration ?? string.Empty), "registration_done");
         }
         else
         {
@@ -106,5 +113,7 @@
         public string? Password { get; set; }
 
         public string? Action { get; set; }
+
+        public string? Registration { get; set; }
     }
 }

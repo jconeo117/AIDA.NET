@@ -16,7 +16,12 @@
         <h1>@Template["title"] · @_view.PersonName</h1>
         <p><a href="/historia/@_view.Person">@Template["back_link"]</a></p>
         <p>@Header()</p>
+        @if (_view.SignerRegistration is { } signerRegistration)
+        {
+            <p>@string.Format(CultureInfo.CurrentCulture, Template["registration_line"], signerRegistration)</p>
+        }
     </div>
+    <EncounterIdentityPanel Identity="_view.Identity" />
     <EditForm Model="Encounter" FormName="health-encounter" method="post" OnSubmit="Submit">
         @if (_message is not null)
         {
@@ -81,6 +86,10 @@
                     {
                         <li>
                             <p>@string.Format(CultureInfo.CurrentCulture, Template["note_by"], note.AuthorName, Stamp(note.SignedAt))</p>
+                            @if (note.AuthorRegistration is { } noteRegistration)
+                            {
+                                <p>@string.Format(CultureInfo.CurrentCulture, Template["registration_line"], noteRegistration)</p>
+                            }
                             <p>@Template["note_reason"]: @note.Reason</p>
                             <p>@note.Text</p>
                             <p>@Template["hash_label"]: <code>@note.ContentHash</code></p>

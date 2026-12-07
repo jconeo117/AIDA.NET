@@ -1,0 +1,41 @@
+@using System.Globalization
+@using Aida.Arms.Health.Desk
+@using Aida.Arms.Health.Setup
+@using Aida.Platform.People
+@inject EncounterTemplate Template
+@inject PersonCatalog People
+
+<h3>@Template["identity_title"]</h3>
+<dl class="kv">
+    <dt>@Template["identity_document"]</dt>
+    <dd>@Document</dd>
+    <dt>@Template["identity_birth_date"]</dt>
+    <dd>@(Identity.BirthDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "—")</dd>
+    <dt>@Template["identity_sex"]</dt>
+    <dd>@SexLabel</dd>
+    <dt>@Template["identity_phone"]</dt>
+    <dd>@Identity.Phone</dd>
+    <dt>@Template["identity_occupation"]</dt>
+    <dd>@(Identity.Occupation ?? "—")</dd>
+    <dt>@Template["identity_address"]</dt>
+    <dd>@(Identity.Address ?? "—")</dd>
+    <dt>@Template["identity_payer"]</dt>
+    <dd>@(Identity.Payer ?? "—")</dd>
+</dl>
+
+@code {
+    /// <summary>La identificación que se pinta.</summary>
+    [Parameter, EditorRequired]
+    public EncounterIdentity Identity { get; set; } = null!;
+
+    /// <summary>El tipo de documento con su número: la etiqueta de <c>people.yaml</c>, o su código si ya no está en el pack.</summary>
+    private string Document => Identity.DocumentNumber is { } number ? $"{TypeLabel} {number}" : TypeLabel;
+
+    private string TypeLabel => Identity.DocumentType is { } id
+        ? People.DocumentTypes.Where(entry => entry.Id == id).Select(entry => entry.Label).FirstOrDefault() ?? id
+        : "—";
+
+    private string SexLabel => Identity.Sex is { } id
+        ? People.Sexes.Where(entry => entry.Id == id).Select(entry => entry.Label).FirstOrDefault() ?? id
+        : "—";
+}
