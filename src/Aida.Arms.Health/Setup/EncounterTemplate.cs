@@ -63,6 +63,13 @@ public sealed class EncounterTemplate
     /// <exception cref="KeyNotFoundException">Si la clave no está en el archivo.</exception>
     public string this[string key] => _texts[key];
 
+    /// <summary>El apartado vigente al que pertenece un campo del documento.</summary>
+    /// <param name="fieldKey">La clave del campo, como <c>agudeza_visual-right-corrected</c>.</param>
+    /// <returns>El apartado, o <see langword="null"/> si la clave no es de ningún apartado vigente (un retirado no cuenta).</returns>
+    /// <remarks>Lo usa <c>guardar_atencion</c> para rechazar una clave que no existe, y la validación de medidas para saber qué
+    /// tipo de valor se espera en cada campo.</remarks>
+    public EncounterSection? SectionOf(string fieldKey) => Sections.FirstOrDefault(section => section.FieldKeys.Contains(fieldKey, StringComparer.Ordinal));
+
     /// <summary>El texto que explica un motivo de rechazo (<c>reason_&lt;código&gt;</c>).</summary>
     /// <param name="reason">El código del motivo.</param>
     /// <returns>El texto del motivo, o el de <c>reason_failed</c> si el motivo no tiene el suyo.</returns>

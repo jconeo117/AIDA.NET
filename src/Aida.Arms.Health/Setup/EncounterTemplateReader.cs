@@ -24,8 +24,8 @@ internal static class EncounterTemplateReader
     /// <returns>Los grupos; obligatorios, porque cada apartado pertenece a uno.</returns>
     /// <exception cref="InvalidDataException">Si falta la lista, un grupo no es un mapa o su id no cuadra.</exception>
     internal static IReadOnlyList<EncounterGroup> Groups(YamlMappingNode root, string path) =>
-        Items(root, "groups", path, required: true)
-            .Select(map => new EncounterGroup(Identifier(Required(map, "id", path), path, "grupo"), Required(map, "label", path)))
+        Items(root, "groups", path, required: true, "grupo")
+            .Select(map => new EncounterGroup(Identifier(Required(map, "id", path, "un grupo"), path, "grupo"), Required(map, "label", path, "un grupo")))
             .ToList();
 
     /// <summary>Los apartados vigentes, en el orden del archivo.</summary>
@@ -37,21 +37,21 @@ internal static class EncounterTemplateReader
     internal static IReadOnlyList<EncounterSection> Sections(YamlMappingNode root, string path, IReadOnlyList<EncounterGroup> groups)
     {
         var found = new List<EncounterSection>();
-        foreach (var map in Items(root, "sections", path, required: true))
+        foreach (var map in Items(root, "sections", path, required: true, "apartado"))
         {
-            var id = Identifier(Required(map, "id", path), path, "apartado");
+            var id = Identifier(Required(map, "id", path, "un apartado"), path, "apartado");
             if (found.Any(section => section.Id == id))
             {
                 throw Invalid(path, $"el apartado «{id}» aparece dos veces");
             }
 
-            var group = Required(map, "group", path);
+            var group = Required(map, "group", path, "un apartado");
             if (!groups.Any(declared => declared.Id == group))
             {
                 throw Invalid(path, $"el grupo «{group}» de «{id}» no está declarado en 'groups'");
             }
 
-            found.Add(new EncounterSection(id, Required(map, "label", path), Flag(map, "required", path, id, absent: null),
+            found.Add(new EncounterSection(id, Required(map, "label", path, "un apartado"), Flag(map, "required", path, id, absent: null),
                 Kind(map, id, path), group, Flag(map, "carry", path, id, absent: false)));
         }
 
@@ -67,9 +67,9 @@ internal static class EncounterTemplateReader
     internal static IReadOnlyList<EncounterSection> Retired(YamlMappingNode root, string path, IReadOnlyList<EncounterSection> sections)
     {
         var found = new List<EncounterSection>();
-        foreach (var map in Items(root, "retired", path, required: false))
+        foreach (var map in Items(root, "retired", path, required: false, "apartado retirado"))
         {
-            var id = Identifier(Required(map, "id", path), path, "apartado retirado");
+            var id = Identifier(Required(map, "id", path, "un apartado retirado"), path, "apartado retirado");
             if (sections.Any(section => section.Id == id))
             {
                 throw Invalid(path, $"el apartado retirado «{id}» sigue vigente");
@@ -80,7 +80,7 @@ internal static class EncounterTemplateReader
                 throw Invalid(path, $"el apartado retirado «{id}» aparece dos veces");
             }
 
-            found.Add(new EncounterSection(id, Required(map, "label", path), false));
+            found.Add(new EncounterSection(id, Required(map, "label", path, "un apartado retirado"), false));
         }
 
         return found;
@@ -148,7 +148,7 @@ internal static class EncounterTemplateReader
     }
 
     private static int Integer(YamlMappingNode map, string key, string path) =>
-        int.TryParse(Required(map, key, path), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+        int.TryParse(Required(map, key, path, "una medida"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
             ? value
             : throw Invalid(path, $"'{key}' tiene que ser un número entero");
 
@@ -161,7 +161,7 @@ internal static class EncounterTemplateReader
         var other => throw Invalid(path, $"el tipo «{other}» de «{id}» no existe (text, per_eye, acuity o pressure)"),
     };
 
-    /// <summary>Un indicador sí o no. Si falta, vale <paramref name="absent"/>; si no hay valor, se exige.</summary>
+    /// <summary>Un indicador sí o no. Si falta, vale <paramref name="absent"/>; si no lo es, se exige.</summary>
     private static bool Flag(YamlMappingNode map, string key, string path, string id, bool? absent)
     {
         if (PlatformYaml.Child(map, key) is null)
@@ -180,7 +180,7 @@ internal static class EncounterTemplateReader
     private static string Identifier(string id, string path, string what) =>
         _identifier.IsMatch(id) ? id : throw Invalid(path, $"el {what} «{id}» no es un identificador válido (^[a-z][a-z_]*$)");
 
-    private static IReadOnlyList<YamlMappingNode> Items(YamlMappingNode root, string key, string path, bool required)
+    private static IReadOnlyList<YamlMappingNode> Items(YamlMappingNode root, string key, string path, bool required, string what)
     {
         var node = PlatformYaml.Child(root, key);
         if (node is null)
@@ -198,11 +198,11 @@ internal static class EncounterTemplateReader
             throw Invalid(path, $"'{key}' tiene que ser una lista");
         }
 
-        return list.Select(item => item as YamlMappingNode ?? throw Invalid(path, $"cada elemento de '{key}' es un mapa")).ToList();
+        return list.Select(item => item as YamlMappingNode ?? throw Invalid(path, $"cada {what} es un mapa")).ToList();
     }
 
-    private static string Required(YamlMappingNode map, string key, string path) =>
-        PlatformYaml.Text(PlatformYaml.Child(map, key)) ?? throw Invalid(path, $"falta '{key}' en un elemento de la plantilla");
+    private static string Required(YamlMappingNode map, string key, string path, string what) =>
+        PlatformYaml.Text(PlatformYaml.Child(map, key)) ?? throw Invalid(path, $"falta '{key}' en {what}");
 
     private static InvalidDataException Invalid(string path, string message) => new($"{path}: {message}");
 }
