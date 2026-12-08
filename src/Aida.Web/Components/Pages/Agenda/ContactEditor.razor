@@ -30,6 +30,9 @@
             }
         </select>
     </label>
+    <label>@Text["field_occupation"] <input name="Command.Occupation" value="@Card.Details.Occupation" /></label>
+    <label>@Text["field_address"] <input name="Command.Address" value="@Card.Details.Address" /></label>
+    <label>@Text["field_payer"] <input name="Command.Payer" value="@Card.Details.Payer" placeholder="@Text["field_payer_hint"]" /></label>
     <div class="side-actions">
         <button type="submit" name="Command.Action" value="editar_contacto">@Text["save_button"]</button>
         <a href="@AgendaLinks.Panel(Day, "ficha", Card.Client.Id.ToString(CultureInfo.InvariantCulture))">@Text["close_button"]</a>

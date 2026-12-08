@@ -19,7 +19,9 @@ namespace Aida.Arms.Health.Desk;
 /// <param name="Missing">Los apartados obligatorios vacíos de un borrador: lo que la pantalla avisa antes de firmar. Vacío en lo firmado.</param>
 /// <param name="CanEdit">Si quien mira es el autor de un borrador.</param>
 /// <param name="Notes">Las notas aclaratorias, la más antigua primero; vacío en un borrador.</param>
+/// <param name="Identity">La identificación que pinta la cabecera: la copia de lo firmado, o la persona de hoy en un borrador.</param>
+/// <param name="SignerRegistration">El registro profesional de quien firmó; <see langword="null"/> en un borrador o si el documento es anterior a la copia.</param>
 public sealed record EncounterView(long Id, long Person, string PersonName, RecordStatus Status, string AuthorName,
     DateTimeOffset CreatedAt, DateTimeOffset? SignedAt, string? ContentHash,
     IReadOnlyList<KeyValuePair<EncounterSection, string>> Fields, IReadOnlyList<EncounterSection> Missing, bool CanEdit,
-    IReadOnlyList<EncounterNote> Notes);
+    IReadOnlyList<EncounterNote> Notes, EncounterIdentity Identity, string? SignerRegistration);

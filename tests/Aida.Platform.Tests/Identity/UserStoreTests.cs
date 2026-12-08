@@ -320,4 +320,75 @@ public sealed class UserStoreTests
             Assert.Equal("Carlos", list[3].DisplayName);
         }
     }
+
+    [Fact]
+    public void SetRegistration_anota_cambia_borra_deja_auditoria_y_Find_y_List_lo_devuelven()
+    {
+        var (db, _, store, audit) = CreateContext();
+        using (db)
+        {
+            var admin = store.CreateFirstAdministrator("admin", "Admin", "contrasena123", "127.0.0.1");
+            var prof = store.Create(admin.Id, "127.0.0.1", "prof1", "Dra. Ana", "profesional", "contrasena123");
+
+            Assert.Null(store.Find(prof.Id)!.ProfessionalRegistration);
+            Assert.Null(store.List().Single(u => u.Id == prof.Id).ProfessionalRegistration);
+
+            // Anota y normaliza espacios
+            store.SetRegistration(admin.Id, "puesto-1", prof.Id, "  RM   12345  ");
+            Assert.Equal("RM 12345", store.Find(prof.Id)!.ProfessionalRegistration);
+            Assert.Equal("RM 12345", store.List().Single(u => u.Id == prof.Id).ProfessionalRegistration);
+            Assert.Equal("RM 12345", store.Verify("prof1", "contrasena123").ProfessionalRegistration);
+
+            var line1 = audit.Lines().Last();
+            Assert.Contains("\"kind\": \"user_registration_changed\"", line1);
+            Assert.Contains($"\"actor\": \"{admin.Id}\"", line1);
+            Assert.Contains("\"workstation\": \"puesto-1\"", line1);
+            Assert.Contains($"\\\"user\\\": \\\"{prof.Id}\\\"", line1);
+            Assert.Contains("\\\"user_name\\\": \\\"prof1\\\"", line1);
+            Assert.DoesNotContain("RM 12345", line1);
+
+            // Cambia (con exactamente 40 caracteres, límite permitido)
+            var reg40 = new string('R', 40);
+            store.SetRegistration(admin.Id, "puesto-1", prof.Id, reg40);
+            Assert.Equal(reg40, store.Find(prof.Id)!.ProfessionalRegistration);
+            Assert.Equal(reg40, store.List().Single(u => u.Id == prof.Id).ProfessionalRegistration);
+            Assert.Contains("\"kind\": \"user_registration_changed\"", audit.Lines().Last());
+            Assert.DoesNotContain(reg40, audit.Lines().Last());
+
+            // Borra con cadena vacía o espacios
+            store.SetRegistration(admin.Id, "puesto-1", prof.Id, "   ");
+            Assert.Null(store.Find(prof.Id)!.ProfessionalRegistration);
+            Assert.Null(store.List().Single(u => u.Id == prof.Id).ProfessionalRegistration);
+            Assert.Contains("\"kind\": \"user_registration_changed\"", audit.Lines().Last());
+        }
+    }
+
+    [Fact]
+    public void SetRegistration_rechaza_sin_permiso_usuario_inexistente_y_mas_de_40_caracteres()
+    {
+        var (db, _, store, audit) = CreateContext();
+        using (db)
+        {
+            var admin = store.CreateFirstAdministrator("admin", "Admin", "contrasena123", "127.0.0.1");
+            var recep = store.Create(admin.Id, "127.0.0.1", "recep", "Recep", "recepcion", "contrasena123");
+            var prof = store.Create(admin.Id, "127.0.0.1", "prof1", "Dra. Ana", "profesional", "contrasena123");
+            store.SetRegistration(admin.Id, "127.0.0.1", prof.Id, "RM-100");
+            var linesBefore = audit.Lines().Count;
+
+            var exForbidden = Assert.Throws<IdentityException>(() =>
+                store.SetRegistration(recep.Id, "127.0.0.1", prof.Id, "RM-999"));
+            Assert.Equal(IdentityError.Forbidden, exForbidden.Error);
+
+            var exUnknown = Assert.Throws<IdentityException>(() =>
+                store.SetRegistration(admin.Id, "127.0.0.1", 99999, "RM-999"));
+            Assert.Equal(IdentityError.Unknown, exUnknown.Error);
+
+            var exTooLong = Assert.Throws<IdentityException>(() =>
+                store.SetRegistration(admin.Id, "127.0.0.1", prof.Id, new string('X', 41)));
+            Assert.Equal(IdentityError.RegistrationFormat, exTooLong.Error);
+
+            Assert.Equal("RM-100", store.Find(prof.Id)!.ProfessionalRegistration);
+            Assert.Equal(linesBefore, audit.Lines().Count);
+        }
+    }
 }

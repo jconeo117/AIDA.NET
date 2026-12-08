@@ -134,7 +134,7 @@ public sealed class HealthDesk
             }
 
             IReadOnlyList<RecordNote> notes = summary.Status == RecordStatus.Signed ? work.Records.Notes.For(record) : [];
-            var personName = work.People.Find(summary.Person)?.Name ?? string.Empty;
+            var person = work.People.Find(summary.Person);
             _audit.Record(work.Connection, work.Transaction, AuditKind.RecordViewed, user.Actor, workstation,
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -142,7 +142,7 @@ public sealed class HealthDesk
                     ["person"] = summary.Person.ToString(CultureInfo.InvariantCulture),
                 });
             work.Commit();
-            return EncounterViews.Of(content, notes, names, personName, mine, Template);
+            return EncounterViews.Of(content, notes, names, person, mine, Template);
         });
     }
 
@@ -216,12 +216,12 @@ public sealed class HealthDesk
             return ToolResult.Rejected("forbidden");
         }
 
-        if (Verify(user, password) is { } rejection)
+        if (SignerCheck.Ready(_users, user, password, out var signer) is { } rejection)
         {
             return rejection;
         }
 
-        return _gateway.Run(user, workstation, "firmar_atencion",
+        return _gateway.Run(signer, workstation, "firmar_atencion",
             new Dictionary<string, string>(StringComparer.Ordinal) { ["record"] = record.ToString(CultureInfo.InvariantCulture) },
             new Dictionary<string, string>(StringComparer.Ordinal),
             authorizedBy: user.Actor.Id);
@@ -249,13 +249,13 @@ public sealed class HealthDesk
             return ToolResult.Rejected("forbidden");
         }
 
-        if (Verify(user, password) is { } rejection)
+        if (SignerCheck.Ready(_users, user, password, out var signer) is { } rejection)
         {
             return rejection;
         }
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["reason"] = reason };
-        return _gateway.Run(user, workstation, "aclarar_atencion",
+        return _gateway.Run(signer, workstation, "aclarar_atencion",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["record"] = record.ToString(CultureInfo.InvariantCulture),
@@ -267,23 +267,6 @@ public sealed class HealthDesk
 
     /// <summary>Los hechos de la puerta, en JSON canónico; para los tests.</summary>
     internal IReadOnlyList<string> EventLines() => _gateway.EventLines();
-
-    /// <summary>Comprueba la contraseña de quien firma: la de la cuenta de su sesión, y no otra.</summary>
-    /// <param name="user">Quien firma.</param>
-    /// <param name="password">La contraseña escrita.</param>
-    /// <returns>El rechazo <c>wait</c> o <c>bad_password</c>, o <see langword="null"/> si es la suya.</returns>
-    private ToolResult? Verify(UserAccount user, string password)
-    {
-        try
-        {
-            var verified = _users.Verify(user.UserName, password);
-            return verified.Id == user.Id ? null : ToolResult.Rejected("bad_password");
-        }
-        catch (IdentityException exception)
-        {
-            return ToolResult.Rejected(exception.Error == IdentityError.Wait ? "wait" : "bad_password");
-        }
-    }
 
     private IReadOnlyDictionary<string, string> UserNames() =>
         _users.List().ToDictionary(user => user.Actor.Id, user => user.DisplayName, StringComparer.Ordinal);

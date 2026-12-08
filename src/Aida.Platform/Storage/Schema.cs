@@ -8,7 +8,7 @@ namespace Aida.Platform.Storage;
 /// mal leído es peor que no leerlo (<c>persistence.py:33-35</c> de la 0.1 lo dice del guardado).</remarks>
 internal static class Schema
 {
-    internal const int Version = 5;
+    internal const int Version = 6;
 
     private const string _version1 = """
         CREATE TABLE users (
@@ -93,7 +93,14 @@ internal static class Schema
         BEGIN SELECT RAISE(ABORT, 'record_notes: una nota no se borra'); END;
         """;
 
-    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5];
+    private const string _version6 = """
+        ALTER TABLE people ADD COLUMN occupation BLOB;
+        ALTER TABLE people ADD COLUMN address BLOB;
+        ALTER TABLE people ADD COLUMN payer BLOB;
+        ALTER TABLE users ADD COLUMN professional_registration TEXT;
+        """;
+
+    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5, _version6];
 
     internal static void Apply(SqliteConnection connection)
     {

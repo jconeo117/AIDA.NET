@@ -32,6 +32,12 @@
         <dd>@(Card.Details.BirthDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "—")</dd>
         <dt>@Text["field_sex"]</dt>
         <dd>@SexLabel</dd>
+        <dt>@Text["field_occupation"]</dt>
+        <dd>@(Card.Details.Occupation ?? "—")</dd>
+        <dt>@Text["field_address"]</dt>
+        <dd>@(Card.Details.Address ?? "—")</dd>
+        <dt>@Text["field_payer"]</dt>
+        <dd>@(Card.Details.Payer ?? "—")</dd>
     </dl>
     <h4>@Text["card_appointments"]</h4>
     <ul>

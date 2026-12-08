@@ -53,4 +53,13 @@ public sealed class AgendaCommandForm
 
     /// <summary>El sexo, para <c>editar_contacto</c>. Vacío lo borra.</summary>
     public string? Sex { get; set; }
+
+    /// <summary>La ocupación, para <c>editar_contacto</c>. Vacía la borra.</summary>
+    public string? Occupation { get; set; }
+
+    /// <summary>La dirección, para <c>editar_contacto</c>. Vacía la borra.</summary>
+    public string? Address { get; set; }
+
+    /// <summary>La aseguradora o el texto de pago propio, para <c>editar_contacto</c>. Vacía la borra.</summary>
+    public string? Payer { get; set; }
 }

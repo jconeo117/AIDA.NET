@@ -12,6 +12,7 @@ internal static partial class CredentialRules
 {
     internal const int MinPasswordLength = 10;
     internal const int MaxPasswordLength = 128;
+    internal const int MaxRegistrationLength = 40;
 
     internal static string UserName(string userName)
     {
@@ -36,6 +37,17 @@ internal static partial class CredentialRules
         {
             throw new IdentityException(IdentityError.PasswordFormat);
         }
+    }
+
+    internal static string? Registration(string registration)
+    {
+        var normalized = string.Join(' ', registration.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (normalized.Length == 0)
+        {
+            return null;
+        }
+
+        return normalized.Length <= MaxRegistrationLength ? normalized : throw new IdentityException(IdentityError.RegistrationFormat);
     }
 
     [GeneratedRegex("^[a-z0-9][a-z0-9._-]{2,31}$", RegexOptions.CultureInvariant)]

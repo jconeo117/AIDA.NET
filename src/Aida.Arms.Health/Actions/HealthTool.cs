@@ -3,6 +3,7 @@ using Aida.Arms.Health;
 using Aida.Arms.Health.Setup;
 using Aida.Engine.Actions;
 using Aida.Engine.Ontology;
+using Aida.Platform.Identity;
 using Aida.Platform.People;
 using Aida.Platform.Records;
 
@@ -26,8 +27,9 @@ internal sealed class HealthTool : IToolPort
     private readonly IReadOnlyDictionary<string, string> _fields;
     private readonly string _workstation;
     private readonly TimeProvider _time;
+    private readonly UserAccount _signer;
 
-    internal HealthTool(RecordStore records, PersonStore people, EncounterTemplate template, IReadOnlyDictionary<string, string> fields, string workstation, TimeProvider time)
+    internal HealthTool(RecordStore records, PersonStore people, EncounterTemplate template, IReadOnlyDictionary<string, string> fields, string workstation, TimeProvider time, UserAccount signer)
     {
         _records = records;
         _people = people;
@@ -35,6 +37,7 @@ internal sealed class HealthTool : IToolPort
         _fields = fields;
         _workstation = workstation;
         _time = time;
+        _signer = signer;
     }
 
     /// <inheritdoc/>
@@ -55,7 +58,7 @@ internal sealed class HealthTool : IToolPort
             return ToolResult.Rejected("unknown_person");
         }
 
-        if (found.Details is not { DocumentType: not null, DocumentNumber: not null, BirthDate: not null, Sex: not null })
+        if (!EncounterSnapshot.IsComplete(found.Details))
         {
             return ToolResult.Rejected("incomplete_person");
         }
@@ -101,6 +104,16 @@ internal sealed class HealthTool : IToolPort
             return rejection;
         }
 
+        if (_people.Find(draft.Person) is not { } person || !EncounterSnapshot.IsComplete(person.Details))
+        {
+            return ToolResult.Rejected("incomplete_person");
+        }
+
+        if (string.IsNullOrWhiteSpace(_signer.ProfessionalRegistration))
+        {
+            return ToolResult.Rejected("missing_registration");
+        }
+
         // Un apartado obligatorio vacío se firma con su texto de «No consta.», no se deja en blanco (ADR 0040).
         var fields = new Dictionary<string, string>(_records.Open(draft.Id)!.Fields, StringComparer.Ordinal);
         foreach (var section in _template.Sections.Where(section => section.Required))
@@ -111,6 +124,9 @@ internal sealed class HealthTool : IToolPort
             }
         }
 
+        // Lo firmado lleva quién era la persona y quién firmó: la huella los cubre (ADR 0041).
+        CopyInto(fields, EncounterSnapshot.Of(person));
+        CopyInto(fields, EncounterSnapshot.Of(_signer));
         var now = _time.GetLocalNow();
         _records.SaveDraft(draft.Id, fields, now);
         _records.Sign(draft.Id, _workstation, now);
@@ -144,8 +160,15 @@ internal sealed class HealthTool : IToolPort
             return ToolResult.Rejected("bad_digest");
         }
 
-        var note = _records.Notes.Add(record.Id, Text(arguments, "by"),
-            new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["reason"] = reason }, _workstation, _time.GetLocalNow());
+        if (string.IsNullOrWhiteSpace(_signer.ProfessionalRegistration))
+        {
+            return ToolResult.Rejected("missing_registration");
+        }
+
+        // La nota lleva a quien la firma, con su registro, como la atención (ADR 0041).
+        var noteFields = new Dictionary<string, string>(StringComparer.Ordinal) { ["text"] = text, ["reason"] = reason };
+        CopyInto(noteFields, EncounterSnapshot.Of(_signer));
+        var note = _records.Notes.Add(record.Id, Text(arguments, "by"), noteFields, _workstation, _time.GetLocalNow());
         return ToolResult.Done(new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["record"] = record.Id.ToString(CultureInfo.InvariantCulture),
@@ -200,4 +223,12 @@ internal sealed class HealthTool : IToolPort
 
     private static string Text(IReadOnlyDictionary<string, string> arguments, string key) =>
         arguments.TryGetValue(key, out var value) ? value : string.Empty;
+
+    private static void CopyInto(Dictionary<string, string> target, IEnumerable<KeyValuePair<string, string>> source)
+    {
+        foreach (var (key, value) in source)
+        {
+            target[key] = value;
+        }
+    }
 }

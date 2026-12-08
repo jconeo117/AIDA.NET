@@ -14,7 +14,7 @@ namespace Aida.Platform.Identity;
 /// </remarks>
 public sealed class UserStore
 {
-    private const string _columns = "id, user_name, display_name, role, active";
+    private const string _columns = "id, user_name, display_name, role, active, professional_registration";
     private readonly PlatformDatabase _database;
     private readonly AuditLog _audit;
     private readonly RoleCatalog _roles;
@@ -169,6 +169,29 @@ public sealed class UserStore
         transaction.Commit();
     }
 
+    /// <summary>Anota, cambia o borra el registro profesional de un usuario.</summary>
+    /// <param name="actorId">Quién lo anota; tiene que poder gestionar usuarios.</param>
+    /// <param name="workstation">Desde qué puesto.</param>
+    /// <param name="userId">De quién.</param>
+    /// <param name="registration">El registro, tal como se escribió; vacío lo borra.</param>
+    /// <exception cref="IdentityException">Si quien lo pide no puede, el usuario no existe o el registro no tiene la forma pedida.</exception>
+    /// <remarks>Lo anota quien gestiona usuarios y no el propio profesional: es un dato que se comprueba con su tarjeta. Queda en la
+    /// auditoría (<c>user_registration_changed</c>), sin el número. El número va en claro, como el resto de la cuenta (ADR 0029).</remarks>
+    public void SetRegistration(long actorId, string workstation, long userId, string registration)
+    {
+        using var connection = _database.Open();
+        using var transaction = connection.BeginTransaction();
+        var actor = Manager(connection, transaction, actorId);
+        var target = ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
+        var value = CredentialRules.Registration(registration);
+        using var update = Command(connection, transaction, "UPDATE users SET professional_registration = $registration WHERE id = $id;");
+        update.Parameters.AddWithValue("$registration", (object?)value ?? DBNull.Value);
+        update.Parameters.AddWithValue("$id", userId);
+        update.ExecuteNonQuery();
+        _audit.Record(connection, transaction, AuditKind.UserRegistrationChanged, actor.Actor, workstation, Data(target));
+        transaction.Commit();
+    }
+
     /// <summary>Un usuario por su identificador.</summary>
     /// <param name="userId">El identificador.</param>
     /// <returns>El usuario, o <see langword="null"/> si no existe.</returns>
@@ -202,7 +225,8 @@ public sealed class UserStore
     }
 
     private static UserAccount Read(SqliteDataReader reader) =>
-        new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) == 1);
+        new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) == 1,
+            reader.IsDBNull(5) ? null : reader.GetString(5));
 
     private static UserAccount? ById(SqliteConnection connection, SqliteTransaction? transaction, long userId)
     {
@@ -231,7 +255,7 @@ public sealed class UserStore
         using var select = Command(connection, null, $"SELECT {_columns}, password FROM users WHERE user_name = $name;");
         select.Parameters.AddWithValue("$name", userName);
         using var reader = select.ExecuteReader();
-        return reader.Read() ? (Read(reader), reader.GetString(5)) : (null, null);
+        return reader.Read() ? (Read(reader), reader.GetString(6)) : (null, null);
     }
 
     private UserAccount Manager(SqliteConnection connection, SqliteTransaction transaction, long actorId)

@@ -37,6 +37,9 @@ internal static class AgendaArguments
         AddPresent(arguments, "document_number", command.DocumentNumber);
         AddPresent(arguments, "birth_date", command.BirthDate);
         AddPresent(arguments, "sex", command.Sex);
+        AddPresent(arguments, "occupation", command.Occupation);
+        AddPresent(arguments, "address", command.Address);
+        AddPresent(arguments, "payer", command.Payer);
         AddMoment(arguments, "start", command.From, offset);
         AddMoment(arguments, "end", command.Until, offset);
         if (!string.IsNullOrWhiteSpace(command.Slot))

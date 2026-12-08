@@ -6,9 +6,9 @@ namespace Aida.Platform.Tests.Audit;
 public sealed class AuditKindTests
 {
     [Fact]
-    public void Las_once_de_la_plataforma_con_su_nombre()
+    public void Las_doce_de_la_plataforma_con_su_nombre()
     {
-        Assert.Equal(11, AuditKind.Platform.Count);
+        Assert.Equal(12, AuditKind.Platform.Count);
         Assert.Equal("session_opened", AuditKind.SessionOpened.Name);
         Assert.Equal("session_closed", AuditKind.SessionClosed.Name);
         Assert.Equal("locked", AuditKind.Locked.Name);
@@ -20,6 +20,7 @@ public sealed class AuditKindTests
         Assert.Equal("snapshot_restored", AuditKind.SnapshotRestored.Name);
         Assert.Equal("records_listed", AuditKind.RecordsListed.Name);
         Assert.Equal("record_viewed", AuditKind.RecordViewed.Name);
+        Assert.Equal("user_registration_changed", AuditKind.UserRegistrationChanged.Name);
 
         Assert.Contains(AuditKind.SessionOpened, AuditKind.Platform);
         Assert.Contains(AuditKind.SessionClosed, AuditKind.Platform);
@@ -32,6 +33,8 @@ public sealed class AuditKindTests
         Assert.Contains(AuditKind.SnapshotRestored, AuditKind.Platform);
         Assert.Contains(AuditKind.RecordsListed, AuditKind.Platform);
         Assert.Contains(AuditKind.RecordViewed, AuditKind.Platform);
+        Assert.Contains(AuditKind.UserRegistrationChanged, AuditKind.Platform);
+        Assert.Equal(AuditKind.UserRegistrationChanged, AuditKind.Platform[^1]);
     }
 
     [Theory]

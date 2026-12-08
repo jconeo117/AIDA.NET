@@ -191,4 +191,80 @@ public sealed class PersonStoreTests : IDisposable
         Assert.Equal(2, all.Count);
         Assert.True(all[0].Id < all[1].Id);
     }
+
+    [Fact]
+    public void Ocupacion_direccion_y_pagador_van_vuelven_y_null_las_borra()
+    {
+        long id;
+        using (var conn = _db.Open())
+        using (var tx = conn.BeginTransaction(deferred: false))
+        {
+            var store = new PersonStore(conn, tx, _sealer, _keys);
+            var p = store.Add("Elena Ríos", "3105551234");
+            id = p.Id;
+            store.UpdateDetails(id, new PersonDetails("CC", "55667788", new DateOnly(1988, 9, 3), "M", "Docente", "Calle 10 # 20-30", "Nueva EPS"));
+            tx.Commit();
+        }
+
+        using (var conn = _db.Open())
+        using (var tx = conn.BeginTransaction(deferred: false))
+        {
+            var store = new PersonStore(conn, tx, _sealer, _keys);
+            var found = store.Find(id);
+            Assert.NotNull(found);
+            Assert.Equal("Docente", found.Details.Occupation);
+            Assert.Equal("Calle 10 # 20-30", found.Details.Address);
+            Assert.Equal("Nueva EPS", found.Details.Payer);
+
+            store.UpdateDetails(id, new PersonDetails("CC", "55667788", new DateOnly(1988, 9, 3), "M", null, null, null));
+            tx.Commit();
+        }
+
+        using (var conn = _db.Open())
+        using (var tx = conn.BeginTransaction(deferred: false))
+        {
+            var store = new PersonStore(conn, tx, _sealer, _keys);
+            var cleared = store.Find(id);
+            Assert.NotNull(cleared);
+            Assert.Equal("CC", cleared.Details.DocumentType);
+            Assert.Null(cleared.Details.Occupation);
+            Assert.Null(cleared.Details.Address);
+            Assert.Null(cleared.Details.Payer);
+        }
+    }
+
+    [Fact]
+    public void Sellado_ocupacion_direccion_y_pagador_no_aparecen_en_claro_en_people()
+    {
+        const string occupation = "ArquitectaConfidencial777";
+        const string address = "Carrera45Numero88Privada";
+        const string payer = "AseguradoraSecreta555";
+
+        using (var conn = _db.Open())
+        using (var tx = conn.BeginTransaction(deferred: false))
+        {
+            var store = new PersonStore(conn, tx, _sealer, _keys);
+            var p = store.Add("Persona Sellada", "3150001122");
+            store.UpdateDetails(p.Id, new PersonDetails("CC", "44556677", new DateOnly(1991, 2, 14), "M", occupation, address, payer));
+            tx.Commit();
+        }
+
+        using (var conn = _db.Open())
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT occupation, address, payer FROM people;";
+            using var reader = cmd.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.DoesNotContain(occupation, Encoding.UTF8.GetString((byte[])reader[0]));
+            Assert.DoesNotContain(address, Encoding.UTF8.GetString((byte[])reader[1]));
+            Assert.DoesNotContain(payer, Encoding.UTF8.GetString((byte[])reader[2]));
+        }
+
+        SqliteConnection.ClearAllPools();
+
+        var dbBytes = File.ReadAllBytes(_dbPath);
+        Assert.DoesNotContain(Encoding.UTF8.GetBytes(occupation), dbBytes);
+        Assert.DoesNotContain(Encoding.UTF8.GetBytes(address), dbBytes);
+        Assert.DoesNotContain(Encoding.UTF8.GetBytes(payer), dbBytes);
+    }
 }

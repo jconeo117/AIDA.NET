@@ -15,7 +15,7 @@
   - **N010** trae la consulta del mostrador:
     - la semana;
     - la búsqueda de contactos por nombre o teléfono;
-    - la ficha, con `editar_contacto`.
+    - la ficha, con `editar_contacto`. Desde N018 también cambia la ocupación, la dirección y quién paga.
   - **N012** trae el asistente: de lo entendido de una frase saca una propuesta (qué panel abrir y con qué relleno).
     No ejecuta nada. N013 le añade las fechas y las horas. **N014** resuelve la cita concreta para cancelar o
     reprogramar (por persona, día de la semana, fecha u hora), y el mostrador abre una cita por su id, sea del día que

@@ -4,7 +4,8 @@
   primer administrador, el bloqueo por puesto y la página de usuarios. N008 trae la pantalla del día de la agenda y
   compone el primer brazo. N009 y N010 completan la agenda (bloqueos, edición, semana, búsqueda y ficha). N011 trae
   Ajustes con la copia de seguridad, y restaurar desde la pantalla del primer administrador. N012 trae la caja del
-  asistente en la agenda. N016 trae la historia clínica (`/historia/{persona}` y `/historia/atencion/{id}`).
+  asistente en la agenda. N016 trae la historia clínica (`/historia/{persona}` y `/historia/atencion/{id}`). N018 le
+  suma la identificación de la persona en la atención y el registro profesional en la página de usuarios.
 - **ADR:** [0011](../adr/0011-brazos-y-comunicacion.md), [0015](../adr/0015-forma-del-codigo.md), [0020](../adr/0020-servidor-en-red-local.md), [0030](../adr/0030-identidad-del-personal.md), [0034](../adr/0034-clave-del-equipo.md), [0035](../adr/0035-lo-que-declara-un-brazo.md), [0036](../adr/0036-copia-de-seguridad.md), [0037](../adr/0037-asistente-sin-llm.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md)
 
 ## Responsabilidad
