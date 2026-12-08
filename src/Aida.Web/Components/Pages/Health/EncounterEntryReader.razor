@@ -1,0 +1,44 @@
+@using Aida.Arms.Health.Desk
+@using Aida.Arms.Health.Setup
+@inject EncounterTemplate Template
+
+<h3>@Entry.Section.Label</h3>
+@for (var i = 0; i < Entry.Values.Count; i++)
+{
+    var pair = Entry.Values[i];
+    var caption = FieldCaption.Of(Template, Entry.Section, i);
+    <p>
+        @if (caption.Length > 0)
+        {
+            @(caption + ": ")
+        }
+        @Shown(pair)
+    </p>
+    @if (Review && !Entry.Retired)
+    {
+        <input type="hidden" name="Encounter.Fields[@pair.Key]" value="@ValueOf(pair)" />
+    }
+}
+
+@code {
+    /// <summary>El apartado que se lee.</summary>
+    [Parameter, EditorRequired]
+    public EncounterEntry Entry { get; set; } = null!;
+
+    /// <summary>Si es la revisión de un borrador: se pinta lo que se firmará, y cada campo va en un campo oculto para firmar.</summary>
+    [Parameter]
+    public bool Review { get; set; }
+
+    /// <summary>Lo que llegó del formulario en el último intento, si fue rechazado: se repinta en vez de lo guardado (N019, D6).</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string>? Posted { get; set; }
+
+    /// <summary>Un campo obligatorio vacío, o uno de un apartado opcional que tiene algo escrito, se firma como «No consta.» (N019, D2).</summary>
+    private bool Fills => !Entry.Retired && (Entry.Section.Required || Entry.Values.Any(pair => ValueOf(pair).Trim().Length > 0));
+
+    private string ValueOf(KeyValuePair<string, string> pair) =>
+        Posted is not null && Posted.TryGetValue(pair.Key, out var posted) ? posted : pair.Value;
+
+    private string Shown(KeyValuePair<string, string> pair) =>
+        Review && Fills && ValueOf(pair).Trim().Length == 0 ? Template.NotRecorded : ValueOf(pair);
+}

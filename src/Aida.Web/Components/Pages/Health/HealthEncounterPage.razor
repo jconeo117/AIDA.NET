@@ -22,20 +22,45 @@
         }
     </div>
     <EncounterIdentityPanel Identity="_view.Identity" />
+    <datalist id="acuity-values">
+        @foreach (var value in Template.Measures.AcuityValues)
+        {
+            <option value="@value" />
+        }
+    </datalist>
+    <datalist id="pressure-values">
+        @foreach (var value in Template.Measures.PressureValues)
+        {
+            <option value="@value" />
+        }
+    </datalist>
     <EditForm Model="Encounter" FormName="health-encounter" method="post" OnSubmit="Submit">
         @if (_message is not null)
         {
             <p role="status">@_message</p>
         }
+        @if (_view.CarriedFrom is { } origin && _view.Status == RecordStatus.Draft)
+        {
+            <p>@Template["carried_from"] <a href="/historia/atencion/@origin.ToString(CultureInfo.InvariantCulture)">@Template["carried_link"]</a></p>
+        }
+        @for (var i = 0; i < _view.Entries.Count; i++)
+        {
+            var entry = _view.Entries[i];
+            @if (!entry.Retired && (i == 0 || _view.Entries[i - 1].Section.Group != entry.Section.Group))
+            {
+                <h2>@GroupLabel(entry.Section.Group)</h2>
+            }
+            @if (_view.CanEdit && !_reviewing)
+            {
+                <EncounterEntryEditor Entry="entry" Posted="_posted" />
+            }
+            else
+            {
+                <EncounterEntryReader Entry="entry" Review="_view.CanEdit" Posted="_posted" />
+            }
+        }
         @if (_view.CanEdit && !_reviewing)
         {
-            @foreach (var pair in _view.Fields)
-            {
-                <label>
-                    @pair.Key.Label
-                    <textarea name="Encounter.Fields[@pair.Key.Id]">@pair.Value</textarea>
-                </label>
-            }
             <div class="side-actions">
                 <button type="submit" name="Encounter.Step" value="save">@Template["save_button"]</button>
                 <button type="submit" name="Encounter.Step" value="review">@Template["review_button"]</button>
@@ -53,12 +78,6 @@
                     }
                 </ul>
             }
-            @foreach (var pair in _view.Fields)
-            {
-                <h3>@pair.Key.Label</h3>
-                <p>@Shown(pair)</p>
-                <input type="hidden" name="Encounter.Fields[@pair.Key.Id]" value="@pair.Value" />
-            }
             <label>
                 @Template["password_label"]
                 <input type="password" name="Encounter.Password" autocomplete="current-password" />
@@ -69,11 +88,6 @@
         }
         else
         {
-            @foreach (var pair in _view.Fields)
-            {
-                <h3>@pair.Key.Label</h3>
-                <p>@Shown(pair)</p>
-            }
             @if (_view.ContentHash is not null)
             {
                 <p>@Template["hash_label"]: <code>@_view.ContentHash</code></p>
@@ -139,6 +153,9 @@
     private bool _canSign;
     private string? _message;
 
+    /// <summary>Lo que llegó en el último intento rechazado; la pantalla lo repinta en vez de lo guardado (N019, D6).</summary>
+    private Dictionary<string, string>? _posted;
+
     protected override void OnInitialized()
     {
         _user = SessionGate.CurrentUser(Http);
@@ -158,7 +175,8 @@
 
     /// <summary>Un solo manejador para los pasos de la atención: guardar, revisar, firmar y aclarar con una nota.</summary>
     /// <remarks>Firmar guarda antes lo que llegó y luego pide la contraseña, así lo firmado es lo que se ve en la vista previa. Si
-    /// la firma falla, la vista previa se queda. La nota, si falla, repinta lo escrito y nunca la contraseña.</remarks>
+    /// un paso falla, la pantalla repinta lo que llegó del formulario y no lo guardado (N019, D6). La nota, si falla, repinta lo
+    /// escrito y nunca la contraseña.</remarks>
     private void Submit()
     {
         if (_user is null || _view is null)
@@ -170,12 +188,15 @@
         switch (Encounter.Step)
         {
             case "save":
-                _message = Outcome(Desk.Save(_user, workstation, Id, Encounter.Fields));
+                var saved = Desk.Save(_user, workstation, Id, Encounter.Fields);
+                _message = Outcome(saved);
+                _posted = Remember(saved);
                 break;
             case "review":
                 var reviewed = Desk.Save(_user, workstation, Id, Encounter.Fields);
                 _reviewing = reviewed.Status == ToolStatus.Done;
                 _message = Outcome(reviewed);
+                _posted = Remember(reviewed);
                 break;
             case "note":
                 var noted = Desk.AddNote(_user, workstation, Id, Encounter.NoteText ?? string.Empty,
@@ -194,6 +215,7 @@
                 {
                     _reviewing = true;
                     _message = Outcome(kept);
+                    _posted = Encounter.Fields;
                     break;
                 }
 
@@ -206,16 +228,18 @@
 
                 _reviewing = true;
                 _message = Template.Reason(signed.Reason);
+                _posted = null;
                 break;
         }
 
         _view = Desk.Open(_user, workstation, Id);
     }
 
+    private Dictionary<string, string>? Remember(ToolResult result) => result.Status == ToolStatus.Done ? null : Encounter.Fields;
+
     private string? Outcome(ToolResult result) => result.Status == ToolStatus.Done ? null : Template.Reason(result.Reason);
 
-    private string Shown(KeyValuePair<EncounterSection, string> pair) =>
-        pair.Key.Required && pair.Value.Trim().Length == 0 ? Template.NotRecorded : pair.Value;
+    private string GroupLabel(string group) => Template.Groups.FirstOrDefault(entry => entry.Id == group)?.Label ?? group;
 
     private string Header() => _view!.Status == RecordStatus.Signed
         ? string.Format(CultureInfo.CurrentCulture, Template["signed_by"], _view.AuthorName, Stamp(_view.SignedAt ?? _view.CreatedAt))
