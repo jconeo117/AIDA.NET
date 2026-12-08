@@ -339,4 +339,172 @@ public sealed class HealthWebTests
         Assert.Contains("Registro profesional: RM-55443", signedDecoded);
         Assert.Contains("Calle 10 # 20-30", signedDecoded);
     }
+
+    // ---- N019: el examen de oftalmología en la web (§B.3) ----
+
+    [Fact]
+    public async Task Formulario_muestra_grupos_campos_por_ojo_listas_y_repinta_lo_escrito_con_bad_measure()
+    {
+        await using var harness = await ServerHarness.CreateAsync();
+        var adminClient = await CreateFirstAdminAsync(harness);
+        const string profPass = "ClaveExamenN019!";
+        await CreateUserAsync(adminClient, "prof1", "Dr. Uno", "profesional", profPass);
+        await SetRegistrationAsync(adminClient, 2, "RM-1001");
+        await CreateUserAsync(adminClient, "rec1", "Recep", "recepcion", "contrasena123");
+
+        using var recClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(recClient, "rec1", "contrasena123");
+        await AgendarYCompletarPersonaAsync(recClient, "2026-11-20", "Sofía Gómez", "3005554433");
+
+        using var profClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(profClient, "prof1", profPass);
+
+        var getHist = await profClient.GetAsync("/historia/1");
+        var tokenHist = ServerHarness.ExtractAntiforgeryToken(await getHist.Content.ReadAsStringAsync());
+        var createRes = await profClient.PostAsync("/historia/1", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-create",
+            ["__RequestVerificationToken"] = tokenHist,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, createRes.StatusCode);
+        var atencionUrl = Location(createRes);
+
+        // 1. El formulario tiene los campos por ojo y de agudeza, los dos datalist y los cuatro encabezados de grupo
+        var getAten = await profClient.GetAsync(atencionUrl);
+        Assert.Equal(HttpStatusCode.OK, getAten.StatusCode);
+        var html = await getAten.Content.ReadAsStringAsync();
+        var decoded = WebUtility.HtmlDecode(html);
+        Assert.Contains("Encounter.Fields[biomicroscopia-right]", html);
+        Assert.Contains("Encounter.Fields[agudeza_visual-left-corrected]", html);
+        Assert.Contains("<datalist id=\"acuity-values\">", html);
+        Assert.Contains("<datalist id=\"pressure-values\">", html);
+        Assert.Contains("Cuenta dedos", decoded);
+        Assert.Contains("Normal a la digitopresión", decoded);
+        Assert.Contains("<h2>Anamnesis</h2>", decoded);
+        Assert.Contains("<h2>Examen ocular y visual</h2>", decoded);
+        Assert.Contains("<h2>Estado refractivo y motor</h2>", decoded);
+        Assert.Contains("<h2>Diagnóstico y plan de manejo</h2>", decoded);
+
+        // 2. Con bad_measure al guardar, repinta lo escrito y no pierde los demás campos ni filtra la contraseña (D6)
+        var token = ServerHarness.ExtractAntiforgeryToken(html);
+        var badSaveRes = await profClient.PostAsync(atencionUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-encounter",
+            ["Encounter.Step"] = "save",
+            ["Encounter.Fields[motivo_consulta]"] = "Ardor ocular bilateral",
+            ["Encounter.Fields[agudeza_visual-right-uncorrected]"] = "20/abc",
+            ["Encounter.Fields[biomicroscopia-right]"] = "Córnea clara",
+            ["Encounter.Password"] = profPass,
+            ["__RequestVerificationToken"] = token,
+        }));
+        Assert.Equal(HttpStatusCode.OK, badSaveRes.StatusCode);
+        var badSaveHtml = await badSaveRes.Content.ReadAsStringAsync();
+        var badSaveDecoded = WebUtility.HtmlDecode(badSaveHtml);
+        Assert.Contains("Revise la agudeza visual", badSaveDecoded);
+        Assert.Contains("Ardor ocular bilateral", badSaveDecoded);
+        Assert.Contains("20/abc", badSaveDecoded);
+        Assert.Contains("Córnea clara", badSaveDecoded);
+        Assert.DoesNotContain(profPass, badSaveHtml);
+
+        // 3. Con bad_measure al intentar firmar, repinta lo escrito y nunca repinta la contraseña
+        token = ServerHarness.ExtractAntiforgeryToken(badSaveHtml);
+        var badSignRes = await profClient.PostAsync(atencionUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-encounter",
+            ["Encounter.Step"] = "sign",
+            ["Encounter.Fields[motivo_consulta]"] = "Ardor ocular bilateral",
+            ["Encounter.Fields[presion_intraocular-right]"] = "99",
+            ["Encounter.Password"] = profPass,
+            ["__RequestVerificationToken"] = token,
+        }));
+        Assert.Equal(HttpStatusCode.OK, badSignRes.StatusCode);
+        var badSignHtml = await badSignRes.Content.ReadAsStringAsync();
+        var badSignDecoded = WebUtility.HtmlDecode(badSignHtml);
+        Assert.Contains("Revise la agudeza visual", badSignDecoded);
+        Assert.Contains("Ardor ocular bilateral", badSignDecoded);
+        Assert.Contains("99", badSignDecoded);
+        Assert.DoesNotContain(profPass, badSignHtml);
+    }
+
+    [Fact]
+    public async Task Revision_muestra_No_consta_en_ojo_vacio_y_borrador_traido_muestra_aviso_y_enlace()
+    {
+        await using var harness = await ServerHarness.CreateAsync();
+        var adminClient = await CreateFirstAdminAsync(harness);
+        const string profPass = "ClaveRevisionN019!";
+        await CreateUserAsync(adminClient, "prof1", "Dr. Uno", "profesional", profPass);
+        await SetRegistrationAsync(adminClient, 2, "RM-1001");
+        await CreateUserAsync(adminClient, "rec1", "Recep", "recepcion", "contrasena123");
+
+        using var recClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(recClient, "rec1", "contrasena123");
+        await AgendarYCompletarPersonaAsync(recClient, "2026-11-20", "Mateo León", "3002223344");
+
+        using var profClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(profClient, "prof1", profPass);
+
+        // 1. Primera atención: antecedentes escritos y solo ojo derecho de biomicroscopía
+        var getHist = await profClient.GetAsync("/historia/1");
+        var tokenHist = ServerHarness.ExtractAntiforgeryToken(await getHist.Content.ReadAsStringAsync());
+        var create1 = await profClient.PostAsync("/historia/1", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-create",
+            ["__RequestVerificationToken"] = tokenHist,
+        }));
+        var url1 = Location(create1);
+        var get1 = await profClient.GetAsync(url1);
+        var token1 = ServerHarness.ExtractAntiforgeryToken(await get1.Content.ReadAsStringAsync());
+
+        // 2. Revisar: muestra "Ojo derecho: Córnea transparente" y "Ojo izquierdo: No consta."
+        var revRes = await profClient.PostAsync(url1, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-encounter",
+            ["Encounter.Step"] = "review",
+            ["Encounter.Fields[antecedentes_personales]"] = "Cirugía de catarata OD 2024",
+            ["Encounter.Fields[biomicroscopia-right]"] = "Córnea transparente",
+            ["Encounter.Fields[biomicroscopia-left]"] = "",
+            ["__RequestVerificationToken"] = token1,
+        }));
+        Assert.Equal(HttpStatusCode.OK, revRes.StatusCode);
+        var revHtml = await revRes.Content.ReadAsStringAsync();
+        var revDecoded = WebUtility.HtmlDecode(revHtml);
+        Assert.Contains("Ojo derecho: Córnea transparente", revDecoded);
+        Assert.Contains("Ojo izquierdo: No consta.", revDecoded);
+        Assert.Contains("Biomicroscopía (segmento anterior)", revDecoded);
+
+        // 3. Firmar la primera atención
+        token1 = ServerHarness.ExtractAntiforgeryToken(revHtml);
+        var signRes = await profClient.PostAsync(url1, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-encounter",
+            ["Encounter.Step"] = "sign",
+            ["Encounter.Fields[antecedentes_personales]"] = "Cirugía de catarata OD 2024",
+            ["Encounter.Fields[biomicroscopia-right]"] = "Córnea transparente",
+            ["Encounter.Fields[biomicroscopia-left]"] = "",
+            ["Encounter.Password"] = profPass,
+            ["__RequestVerificationToken"] = token1,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, signRes.StatusCode);
+
+        // 4. Crear segunda atención: borrador traído muestra carried_from, enlace a origen y el antecedente copiado
+        var getHist2 = await profClient.GetAsync("/historia/1");
+        var tokenHist2 = ServerHarness.ExtractAntiforgeryToken(await getHist2.Content.ReadAsStringAsync());
+        var create2 = await profClient.PostAsync("/historia/1", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-create",
+            ["__RequestVerificationToken"] = tokenHist2,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, create2.StatusCode);
+        var url2 = Location(create2);
+        Assert.NotEqual(url1, url2);
+
+        var get2 = await profClient.GetAsync(url2);
+        Assert.Equal(HttpStatusCode.OK, get2.StatusCode);
+        var html2 = await get2.Content.ReadAsStringAsync();
+        var decoded2 = WebUtility.HtmlDecode(html2);
+        Assert.Contains("Algunos apartados se copiaron de una atención firmada anterior. Revíselos antes de firmar.", decoded2);
+        Assert.Contains($"href=\"{url1}\"", html2);
+        Assert.Contains("Ver la atención de origen", decoded2);
+        Assert.Contains("Cirugía de catarata OD 2024", decoded2);
+    }
 }

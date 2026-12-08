@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Aida.Arms.Health;
 using Aida.Arms.Health.Desk;
 using Aida.Arms.Health.Setup;
@@ -72,6 +73,9 @@ public sealed class HealthDeskTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    private static string Value(EncounterView view, string key) =>
+        view.Entries.SelectMany(entry => entry.Values).First(pair => pair.Key == key).Value;
+
     [Fact]
     public void P1_crea_guarda_y_firma_con_su_contrasena()
     {
@@ -91,8 +95,8 @@ public sealed class HealthDeskTests : IDisposable
         Assert.NotNull(view.ContentHash);
         Assert.Empty(view.Missing);
         Assert.False(view.CanEdit);
-        Assert.Equal("Fiebre alta", view.Fields.First(f => f.Key.Id == "motivo_consulta").Value);
-        Assert.Equal("No consta.", view.Fields.First(f => f.Key.Id == "enfermedad_actual").Value);
+        Assert.Equal("Fiebre alta", Value(view, "motivo_consulta"));
+        Assert.Equal("No consta.", Value(view, "enfermedad_actual"));
     }
 
     [Fact]
@@ -333,19 +337,19 @@ public sealed class HealthDeskTests : IDisposable
 
         var draftView = _desk.Open(_p1, "ws1", recordId);
         Assert.NotNull(draftView);
-        Assert.Contains(draftView.Fields, f => f.Key.Id == "observaciones");
+        Assert.Contains(draftView.Entries, e => e.Section.Id == "observaciones");
 
         Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordId, "contrasena1").Status);
 
         var signedView = _desk.Open(_p1, "ws1", recordId);
         Assert.NotNull(signedView);
-        Assert.DoesNotContain(signedView.Fields, f => f.Key.Id == "observaciones");
-        Assert.Equal("Control", signedView.Fields.First(f => f.Key.Id == "motivo_consulta").Value);
-        Assert.Equal("No consta.", signedView.Fields.First(f => f.Key.Id == "enfermedad_actual").Value);
-        Assert.Equal("No consta.", signedView.Fields.First(f => f.Key.Id == "antecedentes").Value);
-        Assert.Equal("No consta.", signedView.Fields.First(f => f.Key.Id == "examen").Value);
-        Assert.Equal("No consta.", signedView.Fields.First(f => f.Key.Id == "diagnostico").Value);
-        Assert.Equal("No consta.", signedView.Fields.First(f => f.Key.Id == "plan").Value);
+        Assert.DoesNotContain(signedView.Entries, e => e.Section.Id == "observaciones");
+        Assert.Equal("Control", Value(signedView, "motivo_consulta"));
+        Assert.Equal("No consta.", Value(signedView, "enfermedad_actual"));
+        Assert.Equal("No consta.", Value(signedView, "antecedentes_personales"));
+        Assert.Equal("No consta.", Value(signedView, "biomicroscopia-right"));
+        Assert.Equal("No consta.", Value(signedView, "diagnostico"));
+        Assert.Equal("No consta.", Value(signedView, "conducta"));
 
         // Si observaciones sí tiene texto, aparece en lo firmado
         var recordWithObs = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
@@ -356,7 +360,7 @@ public sealed class HealthDeskTests : IDisposable
         Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordWithObs, "contrasena1").Status);
         var signedWithObs = _desk.Open(_p1, "ws1", recordWithObs);
         Assert.NotNull(signedWithObs);
-        Assert.Equal("Revisar en un mes", signedWithObs.Fields.First(f => f.Key.Id == "observaciones").Value);
+        Assert.Equal("Revisar en un mes", Value(signedWithObs, "observaciones"));
     }
 
     [Fact]
@@ -372,5 +376,178 @@ public sealed class HealthDeskTests : IDisposable
         Assert.NotNull(view);
         var note = Assert.Single(view.Notes);
         Assert.Equal("RM-2002", note.AuthorRegistration);
+    }
+
+    // ---- N019: examen de oftalmología en el mostrador (§B.2) ----
+
+    [Fact]
+    public void Crear_con_rol_solo_record_y_sin_read_no_copia_de_la_anterior()
+    {
+        // 1. El profesional crea y firma una atención con antecedentes (carry=true)
+        const string secreto = "Glaucoma cronico confidencial";
+        var signedId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
+        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", signedId, new Dictionary<string, string>
+        {
+            ["antecedentes_personales"] = secreto,
+        }).Status);
+        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", signedId, "contrasena1").Status);
+
+        // 2. Rol de test con health.record pero SIN health.read (N019, D4 / M5)
+        var rolesPath = Path.Combine(_db.DirectoryPath, "roles-sin-read.yaml");
+        File.WriteAllText(rolesPath, """
+            roles:
+              - id: administracion
+                label: "Administración"
+                permissions: [users.manage]
+              - id: solo_escritura
+                label: "Solo escritura"
+                permissions: [health.record]
+            """);
+        var customRoles = RoleCatalog.Load(rolesPath, [.. HealthDeclarations.Permissions, "users.manage"]);
+        var repoRoot = FindRepoRoot();
+        var manifest = HealthManifest.Load(Path.Combine(repoRoot, "packs", "health", "arm.yaml"));
+        var customDesk = new HealthDesk(_db.Database, _audit, customRoles, _users, _template, manifest.Actions, Reversibility.Reversible, _key, _time);
+
+        var writerOnly = new UserAccount(99, "writer1", "Auxiliar", "solo_escritura", true, null);
+        Assert.True(customDesk.CanRecord(writerOnly));
+        Assert.False(customDesk.CanRead(writerOnly));
+
+        var created = customDesk.Create(writerOnly, "ws2", _personComplete, null);
+        Assert.Equal(ToolStatus.Done, created.Status);
+        Assert.False(created.Data.ContainsKey("carried_from"));
+
+        var newId = long.Parse(created.Data["record"]);
+        using var conn = _db.Database.Open();
+        using var tx = conn.BeginTransaction();
+        var stored = new RecordStore(conn, tx, new Sealer(_key)).Open(newId)!;
+        Assert.Empty(stored.Fields);
+        Assert.DoesNotContain(secreto, stored.Fields.Values);
+    }
+
+    [Fact]
+    public void Crear_con_firmada_anterior_deja_carried_from_en_auditoria_y_sin_texto_en_la_puerta()
+    {
+        const string antecedentePrivado = "AntecedentePrivadoCarry777";
+        var signedId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
+        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", signedId, new Dictionary<string, string>
+        {
+            ["antecedentes_personales"] = antecedentePrivado,
+        }).Status);
+        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", signedId, "contrasena1").Status);
+
+        _time.Advance(TimeSpan.FromDays(7));
+        var created = _desk.Create(_p1, "ws1", _personComplete, "agenda:10");
+        Assert.Equal(ToolStatus.Done, created.Status);
+        var draftId = long.Parse(created.Data["record"]);
+        Assert.Equal(signedId.ToString(), created.Data["carried_from"]);
+
+        // Auditoría health_changed lleva carried_from y ningún texto clínico
+        var auditLines = _audit.Lines();
+        Assert.Contains(auditLines, l =>
+        {
+            using var doc = JsonDocument.Parse(l);
+            var root = doc.RootElement;
+            if (root.GetProperty("kind").GetString() != "health_changed"
+                || !root.TryGetProperty("data", out var dataProp)
+                || dataProp.GetString() is not { } dataJson)
+            {
+                return false;
+            }
+
+            using var dataDoc = JsonDocument.Parse(dataJson);
+            var data = dataDoc.RootElement;
+            return data.TryGetProperty("action", out var act) && act.GetString() == "crear_atencion"
+                && data.TryGetProperty("record", out var rec) && rec.GetString() == draftId.ToString()
+                && data.TryGetProperty("carried_from", out var cf) && cf.GetString() == signedId.ToString();
+        });
+        Assert.DoesNotContain(auditLines, l => l.Contains(antecedentePrivado));
+
+        // La puerta de crear_atencion lleva carry=yes y nunca el texto copiado
+        var events = _desk.EventLines();
+        Assert.Contains(events, e => e.Contains("crear_atencion") && e.Contains("\"carry\"") && e.Contains("\"yes\""));
+        Assert.DoesNotContain(events, e => e.Contains(antecedentePrivado));
+
+        // CarriedFrom aparece tanto en el borrador como tras firmar
+        var draftView = _desk.Open(_p1, "ws1", draftId);
+        Assert.NotNull(draftView);
+        Assert.Equal(signedId, draftView.CarriedFrom);
+        Assert.Equal(antecedentePrivado, Value(draftView, "antecedentes_personales"));
+
+        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", draftId, "contrasena1").Status);
+        var signedView = _desk.Open(_p1, "ws1", draftId);
+        Assert.NotNull(signedView);
+        Assert.Equal(signedId, signedView.CarriedFrom);
+        Assert.Equal(antecedentePrivado, Value(signedView, "antecedentes_personales"));
+    }
+
+    [Fact]
+    public void Atencion_firmada_con_plantilla_1_muestra_vigentes_y_despues_los_tres_retirados()
+    {
+        long legacyId;
+        using (var conn = _db.Database.Open())
+        using (var tx = conn.BeginTransaction())
+        {
+            var records = new RecordStore(conn, tx, new Sealer(_key));
+            legacyId = records.CreateDraft(HealthDeclarations.RecordKind, _personComplete, _p1.Actor.Id, null, _time.Now);
+            records.SaveDraft(legacyId, new Dictionary<string, string>
+            {
+                ["motivo_consulta"] = "Visión borrosa",
+                ["enfermedad_actual"] = "Desde hace tres días",
+                ["antecedentes"] = "Sin antecedentes relevantes",
+                ["examen"] = "Segmento anterior sin alteraciones",
+                ["diagnostico"] = "Miopía",
+                ["plan"] = "Corrección óptica",
+            }, _time.Now);
+            records.Sign(legacyId, "ws-legacy", _time.Now);
+            tx.Commit();
+        }
+
+        var view = _desk.Open(_p1, "ws1", legacyId);
+        Assert.NotNull(view);
+        Assert.Null(view.CarriedFrom);
+
+        // Primero vigentes, después los tres retirados
+        var retired = view.Entries.Where(entry => entry.Retired).ToList();
+        Assert.Equal(3, retired.Count);
+        Assert.Equal(["antecedentes", "examen", "plan"], retired.Select(entry => entry.Section.Id));
+        Assert.Equal(["Antecedentes", "Examen oftalmológico", "Plan y conducta"], retired.Select(entry => entry.Section.Label));
+        Assert.Equal("Sin antecedentes relevantes", retired[0].Values[0].Value);
+        Assert.Equal("Segmento anterior sin alteraciones", retired[1].Values[0].Value);
+        Assert.Equal("Corrección óptica", retired[2].Values[0].Value);
+
+        // Los retirados van después de todos los vigentes
+        var lastCurrentIndex = view.Entries.ToList().FindLastIndex(entry => !entry.Retired);
+        var firstRetiredIndex = view.Entries.ToList().FindIndex(entry => entry.Retired);
+        Assert.True(lastCurrentIndex >= 0 && firstRetiredIndex > lastCurrentIndex);
+
+        // Los vigentes con texto están presentes
+        Assert.Equal("Visión borrosa", Value(view, "motivo_consulta"));
+        Assert.Equal("Miopía", Value(view, "diagnostico"));
+    }
+
+    [Fact]
+    public void Borrador_con_agudeza_a_medias_la_incluye_en_Missing_hasta_completar_los_cuatro_campos()
+    {
+        var draftId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
+
+        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", draftId, new Dictionary<string, string>
+        {
+            ["agudeza_visual-right-uncorrected"] = "20/20",
+            ["agudeza_visual-right-corrected"] = "20/20",
+            ["agudeza_visual-left-uncorrected"] = "20/25",
+        }).Status);
+
+        var partialView = _desk.Open(_p1, "ws1", draftId);
+        Assert.NotNull(partialView);
+        Assert.Contains(partialView.Missing, section => section.Id == "agudeza_visual");
+
+        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", draftId, new Dictionary<string, string>
+        {
+            ["agudeza_visual-left-corrected"] = "20/20",
+        }).Status);
+
+        var fullAcuityView = _desk.Open(_p1, "ws1", draftId);
+        Assert.NotNull(fullAcuityView);
+        Assert.DoesNotContain(fullAcuityView.Missing, section => section.Id == "agudeza_visual");
     }
 }
