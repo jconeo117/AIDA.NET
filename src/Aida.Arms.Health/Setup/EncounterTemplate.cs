@@ -1,28 +1,29 @@
 using System.Collections.Frozen;
-using System.Text.RegularExpressions;
 using Aida.Platform.Packs;
 using YamlDotNet.RepresentationModel;
 
 namespace Aida.Arms.Health.Setup;
 
-/// <summary>Los apartados, el texto de «No consta.» y los textos de pantalla de la atención, de <c>packs/health/encounter.yaml</c>.</summary>
+/// <summary>Los apartados, los grupos, las medidas, el texto de «No consta.» y los textos de pantalla de la atención, de <c>packs/health/encounter.yaml</c>.</summary>
 /// <remarks>
 /// <para>Los textos van en el pack y no en el código (lección 15): las palabras del idioma no se escriben en un literal. Por
 /// eso un archivo sin uno de los textos de <see cref="RequiredKeys"/> no arranca: la pantalla no puede quedarse con una
 /// etiqueta en blanco delante de la persona que firma.</para>
 /// <para>Los apartados se leen en el orden del archivo y no se ordenan: ese orden es el que ve quien escribe y el que se
-/// muestra al firmar.</para>
+/// muestra al firmar. La forma del archivo la comprueba <see cref="EncounterTemplateReader"/>.</para>
 /// </remarks>
 public sealed class EncounterTemplate
 {
-    private static readonly Regex _sectionId = new("^[a-z][a-z_]*$", RegexOptions.CultureInvariant);
-
     private readonly FrozenDictionary<string, string> _texts;
 
-    private EncounterTemplate(string notRecorded, IReadOnlyList<EncounterSection> sections, FrozenDictionary<string, string> texts)
+    private EncounterTemplate(string notRecorded, IReadOnlyList<EncounterGroup> groups, IReadOnlyList<EncounterSection> sections,
+        IReadOnlyList<EncounterSection> retired, MeasureRules measures, FrozenDictionary<string, string> texts)
     {
         NotRecorded = notRecorded;
+        Groups = groups;
         Sections = sections;
+        Retired = retired;
+        Measures = measures;
         _texts = texts;
     }
 
@@ -41,11 +42,20 @@ public sealed class EncounterTemplate
         "carried_from", "carried_link", "reason_bad_measure", "reason_unknown_field",
     ];
 
-    /// <summary>El texto que se firma en un apartado obligatorio vacío.</summary>
+    /// <summary>El texto que se firma en un campo obligatorio vacío.</summary>
     public string NotRecorded { get; }
 
-    /// <summary>Los apartados, en el orden del archivo.</summary>
+    /// <summary>Los grupos de apartados, en el orden del archivo: cada uno es un encabezado de la pantalla.</summary>
+    public IReadOnlyList<EncounterGroup> Groups { get; }
+
+    /// <summary>Los apartados vigentes, en el orden del archivo.</summary>
     public IReadOnlyList<EncounterSection> Sections { get; }
+
+    /// <summary>Los apartados de la plantilla 1 que ya no se usan, con su nombre de entonces; solo para leer lo firmado con ellos.</summary>
+    public IReadOnlyList<EncounterSection> Retired { get; }
+
+    /// <summary>Los valores aceptados de la agudeza visual y la presión intraocular.</summary>
+    public MeasureRules Measures { get; }
 
     /// <summary>Un texto de pantalla por su clave.</summary>
     /// <param name="key">La clave, de <see cref="RequiredKeys"/> o de un apartado del pack.</param>
@@ -61,52 +71,17 @@ public sealed class EncounterTemplate
     /// <summary>Lee la plantilla.</summary>
     /// <param name="path">La ruta de <c>encounter.yaml</c>.</param>
     /// <returns>La plantilla.</returns>
-    /// <exception cref="InvalidDataException">Si falta algo, si un apartado se repite o su id no cuadra, o si falta un texto
-    /// de <see cref="RequiredKeys"/>. El mensaje dice la ruta.</exception>
+    /// <exception cref="InvalidDataException">Si falta algo, si la forma no cuadra, o si falta un texto de <see cref="RequiredKeys"/>.
+    /// El mensaje dice la ruta.</exception>
     public static EncounterTemplate Load(string path)
     {
         var root = PlatformYaml.ReadRoot(path);
         var notRecorded = PlatformYaml.Text(PlatformYaml.Child(root, "not_recorded"))
             ?? throw new InvalidDataException($"{path}: falta 'not_recorded'");
-        return new EncounterTemplate(notRecorded, ReadSections(root, path), ReadTexts(root, path));
-    }
-
-    private static IReadOnlyList<EncounterSection> ReadSections(YamlMappingNode root, string path)
-    {
-        if (PlatformYaml.Child(root, "sections") is not YamlSequenceNode list)
-        {
-            throw new InvalidDataException($"{path}: falta la lista 'sections'");
-        }
-
-        var found = new List<EncounterSection>();
-        foreach (var node in list)
-        {
-            if (node is not YamlMappingNode map)
-            {
-                throw new InvalidDataException($"{path}: cada apartado es un mapa");
-            }
-
-            var id = Required(map, "id", path);
-            if (!_sectionId.IsMatch(id))
-            {
-                throw new InvalidDataException($"{path}: el apartado «{id}» no es un identificador válido (^[a-z][a-z_]*$)");
-            }
-
-            if (found.Any(section => section.Id == id))
-            {
-                throw new InvalidDataException($"{path}: el apartado «{id}» aparece dos veces");
-            }
-
-            var flag = Required(map, "required", path);
-            if (flag is not ("true" or "false"))
-            {
-                throw new InvalidDataException($"{path}: 'required' de «{id}» debe ser true o false");
-            }
-
-            found.Add(new EncounterSection(id, Required(map, "label", path), flag == "true"));
-        }
-
-        return found;
+        var groups = EncounterTemplateReader.Groups(root, path);
+        var sections = EncounterTemplateReader.Sections(root, path, groups);
+        return new EncounterTemplate(notRecorded, groups, sections, EncounterTemplateReader.Retired(root, path, sections),
+            EncounterTemplateReader.Measures(root, path, sections), ReadTexts(root, path));
     }
 
     private static FrozenDictionary<string, string> ReadTexts(YamlMappingNode root, string path)
@@ -125,7 +100,4 @@ public sealed class EncounterTemplate
             ? texts
             : throw new InvalidDataException($"{path}: faltan textos de la atención: {string.Join(", ", missing)}");
     }
-
-    private static string Required(YamlMappingNode map, string key, string path) =>
-        PlatformYaml.Text(PlatformYaml.Child(map, key)) ?? throw new InvalidDataException($"{path}: falta '{key}' en un apartado");
 }
