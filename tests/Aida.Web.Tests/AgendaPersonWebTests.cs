@@ -145,4 +145,51 @@ public sealed class AgendaPersonWebTests
         var htmlNueva = WebUtility.HtmlDecode(await resNueva.Content.ReadAsStringAsync());
         Assert.Contains("name=\"Command.Client\" value=\"new\"", htmlNueva);
     }
+
+    [Fact]
+    public async Task Ficha_guarda_y_muestra_ocupacion_direccion_y_aseguradora()
+    {
+        await using var harness = await ServerHarness.CreateAsync();
+        var adminClient = await CreateFirstAdminAsync(harness);
+        await CreateUserAsync(harness, adminClient, "recep1", "Recepcionista Uno", "recepcion", "contrasena123");
+
+        using var recepClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(recepClient, "recep1", "contrasena123");
+
+        await AgendarCitaAsync(recepClient, "2026-11-16", "Marta Silva", "3004443322");
+
+        var getEdit = await recepClient.GetAsync("/agenda?dia=2026-11-16&contacto=1");
+        var token = ServerHarness.ExtractAntiforgeryToken(await getEdit.Content.ReadAsStringAsync());
+
+        var postRes = await recepClient.PostAsync("/agenda?dia=2026-11-16&contacto=1", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "agenda-action",
+            ["Command.Action"] = "editar_contacto",
+            ["Command.Client"] = "1",
+            ["Command.Name"] = "Marta Silva",
+            ["Command.Phone"] = "3004443322",
+            ["Command.Occupation"] = "Contadora",
+            ["Command.Address"] = "Avenida 15 # 40-20",
+            ["Command.Payer"] = "Compensar",
+            ["__RequestVerificationToken"] = token,
+        }));
+
+        Assert.Equal(HttpStatusCode.Redirect, postRes.StatusCode);
+        Assert.Equal("/agenda?dia=2026-11-16&ficha=1", Location(postRes));
+
+        var fichaRes = await recepClient.GetAsync(Location(postRes));
+        var fichaHtml = WebUtility.HtmlDecode(await fichaRes.Content.ReadAsStringAsync());
+        Assert.Contains("Ocupación", fichaHtml);
+        Assert.Contains("Contadora", fichaHtml);
+        Assert.Contains("Dirección", fichaHtml);
+        Assert.Contains("Avenida 15 # 40-20", fichaHtml);
+        Assert.Contains("Aseguradora", fichaHtml);
+        Assert.Contains("Compensar", fichaHtml);
+
+        var editAgain = await recepClient.GetAsync("/agenda?dia=2026-11-16&contacto=1");
+        var editHtml = WebUtility.HtmlDecode(await editAgain.Content.ReadAsStringAsync());
+        Assert.Contains("name=\"Command.Occupation\" value=\"Contadora\"", editHtml);
+        Assert.Contains("name=\"Command.Address\" value=\"Avenida 15 # 40-20\"", editHtml);
+        Assert.Contains("name=\"Command.Payer\" value=\"Compensar\"", editHtml);
+    }
 }

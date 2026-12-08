@@ -38,12 +38,13 @@ public sealed class HealthDeskAuditTests : IDisposable
 
         var admin = users.CreateFirstAdministrator("admin", "Admin", "Admin1234!", "127.0.0.1");
         _prof = users.Create(admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "contrasena1");
+        users.SetRegistration(admin.Id, "127.0.0.1", _prof.Id, "RM-1001");
 
         using var conn = _db.Database.Open();
         using var tx = conn.BeginTransaction();
         var people = new PersonStore(conn, tx, new Sealer(machineKey), PersonKeys.From(machineKey));
         var p = people.Add("Paciente Uno", "3001234567");
-        people.UpdateDetails(p.Id, new PersonDetails("CC", "12345678", new DateOnly(1985, 1, 15), "M"));
+        people.UpdateDetails(p.Id, new PersonDetails("CC", "12345678", new DateOnly(1985, 1, 15), "M", "Docente", "Calle 10 # 20-30", "Particular"));
         tx.Commit();
         _personId = p.Id;
     }

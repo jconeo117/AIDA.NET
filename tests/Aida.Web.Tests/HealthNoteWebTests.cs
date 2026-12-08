@@ -46,6 +46,22 @@ public sealed class HealthNoteWebTests
         Assert.Equal(HttpStatusCode.OK, postRes.StatusCode);
     }
 
+    private static async Task SetRegistrationAsync(HttpClient adminClient, long userId, string registration)
+    {
+        var getRes = await adminClient.GetAsync("/usuarios");
+        var token = ServerHarness.ExtractAntiforgeryToken(await getRes.Content.ReadAsStringAsync());
+
+        var postRes = await adminClient.PostAsync("/usuarios", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "manage",
+            ["Target.UserId"] = userId.ToString(),
+            ["Target.Action"] = "registration",
+            ["Target.Registration"] = registration,
+            ["__RequestVerificationToken"] = token,
+        }));
+        Assert.Equal(HttpStatusCode.OK, postRes.StatusCode);
+    }
+
     private static async Task LoginAsync(HttpClient client, string userName, string password)
     {
         var getRes = await client.GetAsync("/entrar");
@@ -91,6 +107,9 @@ public sealed class HealthNoteWebTests
             ["Command.DocumentNumber"] = "98765432",
             ["Command.BirthDate"] = "1988-03-10",
             ["Command.Sex"] = "M",
+            ["Command.Occupation"] = "Docente",
+            ["Command.Address"] = "Calle 10 # 20-30",
+            ["Command.Payer"] = "Particular",
             ["__RequestVerificationToken"] = tokenContacto,
         }));
 
@@ -125,7 +144,9 @@ public sealed class HealthNoteWebTests
         const string p1Pass = "ClaveNotaUno123!";
         const string p2Pass = "ClaveNotaDos456!";
         await CreateUserAsync(adminClient, "prof1", "Dr. Uno", "profesional", p1Pass);
+        await SetRegistrationAsync(adminClient, 2, "RM-1001");
         await CreateUserAsync(adminClient, "prof2", "Dr. Dos", "profesional", p2Pass);
+        await SetRegistrationAsync(adminClient, 3, "RM-2002");
         await CreateUserAsync(adminClient, "rec1", "Recep", "recepcion", "contrasena123");
 
         using var recClient = harness.CreateClient(new CookieContainer());

@@ -49,6 +49,7 @@ public sealed class AuditLogTests
             [AuditKind.SnapshotRestored] = "snapshot_restored",
             [AuditKind.RecordsListed] = "records_listed",
             [AuditKind.RecordViewed] = "record_viewed",
+            [AuditKind.UserRegistrationChanged] = "user_registration_changed",
         };
 
         using var db = new TestDatabase();

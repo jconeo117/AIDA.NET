@@ -46,6 +46,22 @@ public sealed class HealthWebTests
         Assert.Equal(HttpStatusCode.OK, postRes.StatusCode);
     }
 
+    private static async Task SetRegistrationAsync(HttpClient adminClient, long userId, string registration)
+    {
+        var getRes = await adminClient.GetAsync("/usuarios");
+        var token = ServerHarness.ExtractAntiforgeryToken(await getRes.Content.ReadAsStringAsync());
+
+        var postRes = await adminClient.PostAsync("/usuarios", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "manage",
+            ["Target.UserId"] = userId.ToString(),
+            ["Target.Action"] = "registration",
+            ["Target.Registration"] = registration,
+            ["__RequestVerificationToken"] = token,
+        }));
+        Assert.Equal(HttpStatusCode.OK, postRes.StatusCode);
+    }
+
     private static async Task LoginAsync(HttpClient client, string userName, string password)
     {
         var getRes = await client.GetAsync("/entrar");
@@ -92,6 +108,9 @@ public sealed class HealthWebTests
             ["Command.DocumentNumber"] = "12345678",
             ["Command.BirthDate"] = "1990-01-01",
             ["Command.Sex"] = "M",
+            ["Command.Occupation"] = "Docente",
+            ["Command.Address"] = "Calle 10 # 20-30",
+            ["Command.Payer"] = "Particular",
             ["__RequestVerificationToken"] = tokenContacto,
         }));
     }
@@ -136,6 +155,7 @@ public sealed class HealthWebTests
         var adminClient = await CreateFirstAdminAsync(harness);
         const string profPass = "MiClaveSecreta987!";
         await CreateUserAsync(adminClient, "prof1", "Dr. Uno", "profesional", profPass);
+        await SetRegistrationAsync(adminClient, 2, "RM-1001");
         await CreateUserAsync(adminClient, "rec1", "Recep", "recepcion", "contrasena123");
 
         using var recClient = harness.CreateClient(new CookieContainer());
@@ -243,5 +263,80 @@ public sealed class HealthWebTests
         await LoginAsync(prof2Client, "prof2", "contrasena123");
         var resProf2 = await prof2Client.GetAsync(atencionUrl);
         Assert.Equal(HttpStatusCode.NotFound, resProf2.StatusCode);
+    }
+
+    [Fact]
+    public async Task Atencion_muestra_identificacion_y_firmar_sin_registro_muestra_aviso()
+    {
+        await using var harness = await ServerHarness.CreateAsync();
+        var adminClient = await CreateFirstAdminAsync(harness);
+        const string profPass = "MiClaveProfesional9!";
+        await CreateUserAsync(adminClient, "prof1", "Dr. Uno", "profesional", profPass);
+        await CreateUserAsync(adminClient, "rec1", "Recep", "recepcion", "contrasena123");
+
+        using var recClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(recClient, "rec1", "contrasena123");
+        await AgendarYCompletarPersonaAsync(recClient, "2026-11-20", "Laura Soto", "3008887766");
+
+        using var profClient = harness.CreateClient(new CookieContainer());
+        await LoginAsync(profClient, "prof1", profPass);
+
+        var getHist = await profClient.GetAsync("/historia/1");
+        var tokenHist = ServerHarness.ExtractAntiforgeryToken(await getHist.Content.ReadAsStringAsync());
+
+        var createRes = await profClient.PostAsync("/historia/1", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-create",
+            ["__RequestVerificationToken"] = tokenHist,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, createRes.StatusCode);
+        var atencionUrl = Location(createRes);
+
+        var getAten = await profClient.GetAsync(atencionUrl);
+        Assert.Equal(HttpStatusCode.OK, getAten.StatusCode);
+        var atenHtml = await getAten.Content.ReadAsStringAsync();
+        var atenDecoded = WebUtility.HtmlDecode(atenHtml);
+        Assert.Contains("Identificación", atenDecoded);
+        Assert.Contains("Cédula de ciudadanía 12345678", atenDecoded);
+        Assert.Contains("1990-01-01", atenDecoded);
+        Assert.Contains("Mujer", atenDecoded);
+        Assert.Contains("3008887766", atenDecoded);
+        Assert.Contains("Docente", atenDecoded);
+        Assert.Contains("Calle 10 # 20-30", atenDecoded);
+        Assert.Contains("Particular", atenDecoded);
+        var tokenAten = ServerHarness.ExtractAntiforgeryToken(atenHtml);
+
+        // Intentar firmar sin registro profesional muestra reason_missing_registration
+        var signNoReg = await profClient.PostAsync(atencionUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-encounter",
+            ["Encounter.Step"] = "sign",
+            ["Encounter.Fields[motivo_consulta]"] = "Control",
+            ["Encounter.Password"] = profPass,
+            ["__RequestVerificationToken"] = tokenAten,
+        }));
+        Assert.Equal(HttpStatusCode.OK, signNoReg.StatusCode);
+        var noRegHtml = await signNoReg.Content.ReadAsStringAsync();
+        var noRegDecoded = WebUtility.HtmlDecode(noRegHtml);
+        Assert.Contains("Su cuenta no tiene registro profesional. Pídale a administración que lo anote en Usuarios.", noRegDecoded);
+        Assert.DoesNotContain(profPass, noRegHtml);
+
+        // Tras anotar el registro en /usuarios, se puede firmar y la página firmada muestra el registro
+        await SetRegistrationAsync(adminClient, 2, "RM-55443");
+        tokenAten = ServerHarness.ExtractAntiforgeryToken(noRegHtml);
+        var signOk = await profClient.PostAsync(atencionUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "health-encounter",
+            ["Encounter.Step"] = "sign",
+            ["Encounter.Fields[motivo_consulta]"] = "Control",
+            ["Encounter.Password"] = profPass,
+            ["__RequestVerificationToken"] = tokenAten,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, signOk.StatusCode);
+
+        var signedGet = await profClient.GetAsync(Location(signOk));
+        var signedDecoded = WebUtility.HtmlDecode(await signedGet.Content.ReadAsStringAsync());
+        Assert.Contains("Registro profesional: RM-55443", signedDecoded);
+        Assert.Contains("Calle 10 # 20-30", signedDecoded);
     }
 }

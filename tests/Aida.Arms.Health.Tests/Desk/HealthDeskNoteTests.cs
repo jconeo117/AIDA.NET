@@ -36,6 +36,8 @@ public sealed class HealthDeskNoteTests : IDisposable
         _p1 = users.Create(admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "contrasena1");
         _p2 = users.Create(admin.Id, "127.0.0.1", "prof2", "Dr. Dos", "profesional", "contrasena2");
         _rec = users.Create(admin.Id, "127.0.0.1", "rec1", "Recepcionista", "recepcion", "contrasenarec");
+        users.SetRegistration(admin.Id, "127.0.0.1", _p1.Id, "RM-1001");
+        users.SetRegistration(admin.Id, "127.0.0.1", _p2.Id, "RM-2002");
 
         var keyPath = Path.Combine(_db.DirectoryPath, "machine.key");
         var key = MachineKey.OpenOrCreate(keyPath, new DevelopmentKeyProtector());
@@ -45,7 +47,7 @@ public sealed class HealthDeskNoteTests : IDisposable
         using var tx = conn.BeginTransaction();
         var people = new PersonStore(conn, tx, new Sealer(key), PersonKeys.From(key));
         _personId = people.Add("Persona Completa", "3001112233").Id;
-        people.UpdateDetails(_personId, new PersonDetails("CC", "12345678", new DateOnly(1990, 1, 1), "M"));
+        people.UpdateDetails(_personId, new PersonDetails("CC", "12345678", new DateOnly(1990, 1, 1), "M", "Docente", "Calle 10 # 20-30", "Particular"));
         tx.Commit();
     }
 
