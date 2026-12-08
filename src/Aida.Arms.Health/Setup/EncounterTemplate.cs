@@ -37,6 +37,8 @@ public sealed class EncounterTemplate
         "notes_title", "note_by", "note_text", "note_reason", "note_add", "note_sign", "reason_missing_note", "reason_not_signed",
         "identity_title", "identity_document", "identity_birth_date", "identity_sex", "identity_phone", "identity_occupation",
         "identity_address", "identity_payer", "registration_line", "reason_missing_registration",
+        "eye_right", "eye_left", "acuity_uncorrected", "acuity_corrected", "pressure_unit",
+        "carried_from", "carried_link", "reason_bad_measure", "reason_unknown_field",
     ];
 
     /// <summary>El texto que se firma en un apartado obligatorio vacío.</summary>

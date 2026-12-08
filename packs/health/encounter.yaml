@@ -1,14 +1,50 @@
-# La atención: los apartados de la historia clínica (ADR 0040). Propuesta a confirmar con el abogado y la clínica
-# (ruta 141, A8 y C1). Un apartado obligatorio vacío se firma con «not_recorded», y la pantalla avisa antes.
+# La atención: los apartados de la historia clínica (ADR 0040), con el contenido mínimo de A8 (ruta 141, respuesta del
+# abogado del 2026-12-07). Un apartado obligatorio con un campo vacío se firma con «not_recorded», y la pantalla avisa
+# antes. Los ids de la plantilla 1 que ya no se usan van en «retired», para leer lo firmado con ellos.
 not_recorded: "No consta."
+groups:
+  - {id: "anamnesis", label: "Anamnesis"}
+  - {id: "examen_ocular", label: "Examen ocular y visual"}
+  - {id: "estado_refractivo", label: "Estado refractivo y motor"}
+  - {id: "diagnostico_y_plan", label: "Diagnóstico y plan de manejo"}
 sections:
-  - {id: "motivo_consulta", label: "Motivo de consulta", required: true}
-  - {id: "enfermedad_actual", label: "Enfermedad actual", required: true}
-  - {id: "antecedentes", label: "Antecedentes", required: true}
-  - {id: "examen", label: "Examen oftalmológico", required: true}
-  - {id: "diagnostico", label: "Diagnóstico", required: true}
-  - {id: "plan", label: "Plan y conducta", required: true}
-  - {id: "observaciones", label: "Observaciones", required: false}
+  - {id: "motivo_consulta", label: "Motivo de consulta", group: "anamnesis", kind: "text", required: true}
+  - {id: "enfermedad_actual", label: "Enfermedad actual", group: "anamnesis", kind: "text", required: true}
+  - {id: "antecedentes_personales", label: "Antecedentes personales, generales y oculares", group: "anamnesis", kind: "text", required: true, carry: true}
+  - {id: "antecedentes_familiares", label: "Antecedentes familiares, generales y oculares", group: "anamnesis", kind: "text", required: true, carry: true}
+  - {id: "correccion_y_medicamentos", label: "Uso previo de corrección óptica y de medicamentos", group: "anamnesis", kind: "text", required: true, carry: true}
+  - {id: "agudeza_visual", label: "Agudeza visual", group: "examen_ocular", kind: "acuity", required: true}
+  - {id: "examen_externo", label: "Examen externo y de anexos", group: "examen_ocular", kind: "per_eye", required: true}
+  - {id: "motilidad", label: "Motilidad ocular", group: "examen_ocular", kind: "per_eye", required: true}
+  - {id: "pupilas", label: "Evaluación pupilar", group: "examen_ocular", kind: "per_eye", required: true}
+  - {id: "biomicroscopia", label: "Biomicroscopía (segmento anterior)", group: "examen_ocular", kind: "per_eye", required: true}
+  - {id: "presion_intraocular", label: "Presión intraocular (tonometría)", group: "examen_ocular", kind: "pressure", required: true}
+  - {id: "fondo_de_ojo", label: "Oftalmoscopía (fondo de ojo)", group: "examen_ocular", kind: "per_eye", required: true}
+  - {id: "gonioscopia", label: "Gonioscopia", group: "examen_ocular", kind: "per_eye", required: false}
+  - {id: "refraccion_objetiva", label: "Retinoscopía o refracción objetiva", group: "estado_refractivo", kind: "per_eye", required: false}
+  - {id: "examen_subjetivo", label: "Examen subjetivo", group: "estado_refractivo", kind: "per_eye", required: false}
+  - {id: "vision_binocular", label: "Visión binocular y acomodación", group: "estado_refractivo", kind: "text", required: false}
+  - {id: "queratometria", label: "Queratometría", group: "estado_refractivo", kind: "per_eye", required: false}
+  - {id: "examenes_complementarios", label: "Resultados de exámenes complementarios", group: "diagnostico_y_plan", kind: "text", required: false, carry: true}
+  - {id: "diagnostico", label: "Impresión diagnóstica", group: "diagnostico_y_plan", kind: "text", required: true}
+  - {id: "conducta", label: "Conducta terapéutica", group: "diagnostico_y_plan", kind: "text", required: true}
+  - {id: "remisiones", label: "Remisiones", group: "diagnostico_y_plan", kind: "text", required: false}
+  - {id: "control", label: "Recomendaciones y control", group: "diagnostico_y_plan", kind: "text", required: true}
+  - {id: "observaciones", label: "Observaciones", group: "diagnostico_y_plan", kind: "text", required: false}
+retired:
+  - {id: "antecedentes", label: "Antecedentes"}
+  - {id: "examen", label: "Examen oftalmológico"}
+  - {id: "plan", label: "Plan y conducta"}
+measures:
+  acuity:
+    numerator: 20
+    min: 10
+    max: 400
+    values: ["Cuenta dedos", "Movimiento de manos", "Percepción de luz", "No percibe luz"]
+  pressure:
+    min: 1
+    max: 80
+    values: ["Normal a la digitopresión", "Elevada a la digitopresión"]
 texts:
   title: "Historia clínica"
   card_link: "Historia clínica"
@@ -47,3 +83,12 @@ texts:
   identity_payer: "Aseguradora"
   registration_line: "Registro profesional: {0}"
   reason_missing_registration: "Su cuenta no tiene registro profesional. Pídale a administración que lo anote en Usuarios."
+  eye_right: "Ojo derecho"
+  eye_left: "Ojo izquierdo"
+  acuity_uncorrected: "Sin corrección"
+  acuity_corrected: "Con corrección"
+  pressure_unit: "mmHg"
+  carried_from: "Algunos apartados se copiaron de una atención firmada anterior. Revíselos antes de firmar."
+  carried_link: "Ver la atención de origen"
+  reason_bad_measure: "Revise la agudeza visual (por ejemplo, 20/40 o 20/40-2, o un valor de la lista) y la presión intraocular (en mmHg, de 1 a 80, o un valor de la lista)."
+  reason_unknown_field: "La atención trae un apartado que ya no existe. Vuelva a abrirla."
