@@ -1,4 +1,9 @@
 using System.Net;
+using System.Text.RegularExpressions;
+using Aida.Arms.Agenda;
+using Aida.Arms.Health;
+using Aida.Platform.Roles;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Aida.Web.Tests;
@@ -191,6 +196,9 @@ public sealed class HealthNoteWebTests
         Assert.Contains("La contraseña no es correcta.", badDecoded);
         Assert.DoesNotContain(malaClave, badHtml);
         Assert.DoesNotContain(malaClave, badDecoded);
+        var passwordInput = Regex.Match(badHtml, @"<input[^>]*type=""password""[^>]*>");
+        Assert.True(passwordInput.Success);
+        Assert.DoesNotContain("value=", passwordInput.Value, StringComparison.OrdinalIgnoreCase);
         token = ServerHarness.ExtractAntiforgeryToken(badHtml);
 
         // 3. Añadir nota con contraseña correcta redirige y la muestra debajo
@@ -209,9 +217,97 @@ public sealed class HealthNoteWebTests
         var finalHtml = await finalGet.Content.ReadAsStringAsync();
         var finalDecoded = WebUtility.HtmlDecode(finalHtml);
         Assert.Contains("Notas aclaratorias", finalDecoded);
+        Assert.Contains("Nota de Dr. Dos, 2026-11-15 10:20", finalDecoded);
         Assert.Contains("Dr. Dos", finalDecoded);
         Assert.Contains("Ajuste de diagnóstico confirmado", finalDecoded);
         Assert.Contains("Resultado de laboratorio", finalDecoded);
         Assert.DoesNotContain(p2Pass, finalHtml);
+    }
+
+    [Fact]
+    public async Task Quien_lee_sin_firmar_ve_las_notas_y_no_el_formulario()
+    {
+        var rolesPath = Path.Combine(Path.GetTempPath(), $"aida-roles-read-only-{Guid.NewGuid():n}.yaml");
+        await File.WriteAllTextAsync(rolesPath, """
+            roles:
+              - id: administracion
+                label: "Administración"
+                permissions: [users.manage, snapshot.create, agenda.manage, agenda.block]
+              - id: recepcion
+                label: "Recepción"
+                permissions: [agenda.manage, agenda.block]
+              - id: profesional
+                label: "Profesional"
+                permissions: [agenda.manage, health.read, health.record, health.sign]
+              - id: lector_salud
+                label: "Solo lectura de historia"
+                permissions: [health.read]
+            """);
+
+        try
+        {
+            await using var harness = await ServerHarness.CreateAsync(builder =>
+            {
+                builder.Services.AddSingleton(_ => RoleCatalog.Load(
+                    rolesPath,
+                    AgendaDeclarations.Permissions.Concat(HealthDeclarations.Permissions)));
+            });
+
+            var adminClient = await CreateFirstAdminAsync(harness);
+            const string profPass = "ClaveProfNotas9!";
+            const string readerPass = "ClaveLectorNotas9!";
+            await CreateUserAsync(adminClient, "prof1", "Dr. Uno", "profesional", profPass);
+            await SetRegistrationAsync(adminClient, 2, "RM-1001");
+            await CreateUserAsync(adminClient, "rec1", "Recep", "recepcion", "contrasena123");
+            await CreateUserAsync(adminClient, "lector1", "Auditora", "lector_salud", readerPass);
+
+            using var recClient = harness.CreateClient(new CookieContainer());
+            await LoginAsync(recClient, "rec1", "contrasena123");
+            using var profClient = harness.CreateClient(new CookieContainer());
+            await LoginAsync(profClient, "prof1", profPass);
+
+            var atencionUrl = await CrearYFirmarAtencionAsync(recClient, profClient, profPass);
+
+            // El profesional añade una nota aclaratoria
+            var getSigned = await profClient.GetAsync(atencionUrl);
+            var token = ServerHarness.ExtractAntiforgeryToken(await getSigned.Content.ReadAsStringAsync());
+            var addNote = await profClient.PostAsync(atencionUrl, new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["_handler"] = "health-encounter",
+                ["Encounter.Step"] = "note",
+                ["Encounter.NoteText"] = "Se confirma agudeza con estenopeico",
+                ["Encounter.NoteReason"] = "Aclaración de registro",
+                ["Encounter.Password"] = profPass,
+                ["__RequestVerificationToken"] = token,
+            }));
+            Assert.Equal(HttpStatusCode.Redirect, addNote.StatusCode);
+
+            // Quien tiene health.read y NO health.sign ve las notas completas y NO ve el formulario de alta (MF1)
+            using var readerClient = harness.CreateClient(new CookieContainer());
+            await LoginAsync(readerClient, "lector1", readerPass);
+            var readerGet = await readerClient.GetAsync(atencionUrl);
+            Assert.Equal(HttpStatusCode.OK, readerGet.StatusCode);
+            var readerHtml = await readerGet.Content.ReadAsStringAsync();
+            var readerDecoded = WebUtility.HtmlDecode(readerHtml);
+
+            Assert.Contains("Notas aclaratorias", readerDecoded);
+            Assert.Contains("Nota de Dr. Uno, 2026-11-15 10:20", readerDecoded);
+            Assert.Contains("Registro profesional: RM-1001", readerDecoded);
+            Assert.Contains("Aclaración de registro", readerDecoded);
+            Assert.Contains("Se confirma agudeza con estenopeico", readerDecoded);
+            Assert.Matches(@"Huella:\s*<code>[0-9a-f]{64}</code>", readerHtml);
+
+            Assert.DoesNotContain("Encounter.NoteText", readerHtml);
+            Assert.DoesNotContain("Encounter.NoteReason", readerHtml);
+            Assert.DoesNotContain("Firmar la nota", readerDecoded);
+            Assert.DoesNotContain("Añadir una nota aclaratoria", readerDecoded);
+        }
+        finally
+        {
+            if (File.Exists(rolesPath))
+            {
+                File.Delete(rolesPath);
+            }
+        }
     }
 }
