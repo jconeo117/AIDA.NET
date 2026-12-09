@@ -92,44 +92,7 @@
             {
                 <p>@Template["hash_label"]: <code>@_view.ContentHash</code></p>
             }
-            @if (_view.Notes.Count > 0)
-            {
-                <h3>@Template["notes_title"]</h3>
-                <ul>
-                    @foreach (var note in _view.Notes)
-                    {
-                        <li>
-                            <p>@string.Format(CultureInfo.CurrentCulture, Template["note_by"], note.AuthorName, Stamp(note.SignedAt))</p>
-                            @if (note.AuthorRegistration is { } noteRegistration)
-                            {
-                                <p>@string.Format(CultureInfo.CurrentCulture, Template["registration_line"], noteRegistration)</p>
-                            }
-                            <p>@Template["note_reason"]: @note.Reason</p>
-                            <p>@note.Text</p>
-                            <p>@Template["hash_label"]: <code>@note.ContentHash</code></p>
-                        </li>
-                    }
-                </ul>
-            }
-            @if (_canSign)
-            {
-                <h3>@Template["note_add"]</h3>
-                <label>
-                    @Template["note_text"]
-                    <textarea name="Encounter.NoteText">@Encounter.NoteText</textarea>
-                </label>
-                <label>
-                    @Template["note_reason"]
-                    <textarea name="Encounter.NoteReason">@Encounter.NoteReason</textarea>
-                </label>
-                <label>
-                    @Template["password_label"]
-                    <input type="password" name="Encounter.Password" autocomplete="current-password" />
-                </label>
-                <div class="side-actions">
-                    <button type="submit" name="Encounter.Step" value="note">@Template["note_sign"]</button>
-                </div>
-            }
+            <EncounterNotesPanel Notes="_view.Notes" CanSign="_canSign" NoteText="@Encounter.NoteText" NoteReason="@Encounter.NoteReason" />
         }
     </EditForm>
 }
@@ -242,8 +205,6 @@
     private string GroupLabel(string group) => Template.Groups.FirstOrDefault(entry => entry.Id == group)?.Label ?? group;
 
     private string Header() => _view!.Status == RecordStatus.Signed
-        ? string.Format(CultureInfo.CurrentCulture, Template["signed_by"], _view.AuthorName, Stamp(_view.SignedAt ?? _view.CreatedAt))
-        : string.Format(CultureInfo.CurrentCulture, Template["draft_of"], _view.AuthorName, Stamp(_view.CreatedAt));
-
-    private static string Stamp(DateTimeOffset at) => at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        ? string.Format(CultureInfo.CurrentCulture, Template["signed_by"], _view.AuthorName, HealthStamp.Of(_view.SignedAt ?? _view.CreatedAt))
+        : string.Format(CultureInfo.CurrentCulture, Template["draft_of"], _view.AuthorName, HealthStamp.Of(_view.CreatedAt));
 }
