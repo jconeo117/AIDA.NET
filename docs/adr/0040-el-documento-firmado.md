@@ -1,6 +1,6 @@
 # 0040 — El documento firmado vive en la plataforma: borrador del autor, firma con huella, inalterable en la base y con registro de cada acceso
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; la regla del «No consta.», sustituida por el [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md)
 - **Fecha:** 2026-11-27
 - **Relacionados:** precisa el [0029](0029-que-se-sella.md) y el [0038](0038-la-persona-en-la-plataforma.md); [0006](0006-owner-y-autoria.md), [0009](0009-datos-sellados.md), [0011](0011-brazos-y-comunicacion.md), [0039](0039-autorizar-lo-irreversible.md)
 
@@ -30,8 +30,9 @@
   texto lo recibe la herramienta del brazo aparte.
 - **Cada acceso queda en la auditoría:** abrir la lista de documentos de una persona (`records_listed`) y abrir un
   documento (`record_viewed`), con la persona y el documento, nunca con el contenido.
-- **Un campo obligatorio vacío** se firma con el texto que el brazo declara en su pack («No consta.»). Antes de pedir
-  la contraseña, la pantalla avisa de cuáles son.
+- **Un campo obligatorio vacío** se firmaba con el texto que el brazo declara en su pack («No consta.»), tras avisar.
+  **Sustituido por el [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md)** (2026-12-09): ahora el profesional
+  elige el motivo de cada hueco.
 - **Lo firmado se corrige con una nota aclaratoria** (N017, tabla `record_notes`, esquema 5):
   - una nota nace firmada: se escribe y se firma en el mismo paso, con la contraseña de su autor
     ([0039](0039-autorizar-lo-irreversible.md));
