@@ -1,0 +1,59 @@
+@using Aida.Arms.Health.Desk
+@using Aida.Arms.Health.Setup
+@inject EncounterTemplate Template
+
+<h3>@Entry.Section.Label</h3>
+@if (Entry.Retired)
+{
+    @foreach (var pair in Entry.Values)
+    {
+        <p>@pair.Value</p>
+    }
+}
+else if (Entry.Section.Kind == SectionKind.Text)
+{
+    <label>
+        <textarea name="Encounter.Fields[@Entry.Values[0].Key]">@ValueOf(Entry.Values[0])</textarea>
+    </label>
+}
+else
+{
+    <div style="display:flex;gap:1rem;flex-wrap:wrap">
+        @for (var i = 0; i < Entry.Values.Count; i++)
+        {
+            var pair = Entry.Values[i];
+            <label>
+                @FieldCaption.Of(Template, Entry.Section, i)
+                @if (Entry.Section.Kind == SectionKind.PerEye)
+                {
+                    <textarea name="Encounter.Fields[@pair.Key]">@ValueOf(pair)</textarea>
+                }
+                else if (Entry.Section.Kind == SectionKind.Acuity)
+                {
+                    <input list="acuity-values" name="Encounter.Fields[@pair.Key]" value="@ValueOf(pair)" />
+                }
+                else
+                {
+                    <input list="pressure-values" name="Encounter.Fields[@pair.Key]" value="@ValueOf(pair)" />
+                }
+            </label>
+        }
+    </div>
+    @if (Entry.Section.Kind == SectionKind.Pressure)
+    {
+        <p>@Template["pressure_unit"]</p>
+    }
+}
+
+@code {
+    /// <summary>El apartado que se escribe, con sus campos y su texto guardado.</summary>
+    [Parameter, EditorRequired]
+    public EncounterEntry Entry { get; set; } = null!;
+
+    /// <summary>Lo que llegó del formulario en el último intento, si fue rechazado: se repinta en vez de lo guardado (N019, D6).</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string>? Posted { get; set; }
+
+    private string ValueOf(KeyValuePair<string, string> pair) =>
+        Posted is not null && Posted.TryGetValue(pair.Key, out var posted) ? posted : pair.Value;
+}

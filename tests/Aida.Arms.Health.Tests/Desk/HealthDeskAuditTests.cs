@@ -96,10 +96,10 @@ public sealed class HealthDeskAuditTests : IDisposable
         var res = _desk.Create(_prof, "puesto-1", _personId, "ref");
         var recordId = long.Parse(res.Data["record"]);
 
-        // 1. Borrador vacío: faltan las 6 secciones requeridas, pero observaciones (opcional) no
+        // 1. Borrador vacío: faltan las 15 secciones requeridas, pero observaciones (opcional) no
         var v1 = _desk.Open(_prof, "puesto-1", recordId);
         Assert.NotNull(v1);
-        Assert.Equal(6, v1.Missing.Count);
+        Assert.Equal(15, v1.Missing.Count);
         Assert.DoesNotContain(v1.Missing, s => s.Id == "observaciones");
 
         // 2. Borrador con todas las requeridas llenas
@@ -107,10 +107,28 @@ public sealed class HealthDeskAuditTests : IDisposable
         {
             ["motivo_consulta"] = "Tos",
             ["enfermedad_actual"] = "Desde ayer",
-            ["antecedentes"] = "Ninguno",
-            ["examen"] = "Normal",
+            ["antecedentes_personales"] = "Ninguno",
+            ["antecedentes_familiares"] = "Ninguno",
+            ["correccion_y_medicamentos"] = "Ninguno",
+            ["agudeza_visual-right-uncorrected"] = "20/20",
+            ["agudeza_visual-right-corrected"] = "20/20",
+            ["agudeza_visual-left-uncorrected"] = "20/25",
+            ["agudeza_visual-left-corrected"] = "20/20",
+            ["examen_externo-right"] = "Normal",
+            ["examen_externo-left"] = "Normal",
+            ["motilidad-right"] = "Normal",
+            ["motilidad-left"] = "Normal",
+            ["pupilas-right"] = "Normal",
+            ["pupilas-left"] = "Normal",
+            ["biomicroscopia-right"] = "Normal",
+            ["biomicroscopia-left"] = "Normal",
+            ["presion_intraocular-right"] = "15",
+            ["presion_intraocular-left"] = "16",
+            ["fondo_de_ojo-right"] = "Normal",
+            ["fondo_de_ojo-left"] = "Normal",
             ["diagnostico"] = "Gripe",
-            ["plan"] = "Reposo",
+            ["conducta"] = "Reposo",
+            ["control"] = "En un mes",
         };
         var sRes = _desk.Save(_prof, "puesto-1", recordId, allReq);
         Assert.Equal(ToolStatus.Done, sRes.Status);

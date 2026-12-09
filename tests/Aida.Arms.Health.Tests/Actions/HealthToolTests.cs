@@ -125,7 +125,7 @@ public sealed class HealthToolTests : IDisposable
     {
         var person = CreateCompletePerson();
         var recordId = _records.CreateDraft(HealthDeclarations.RecordKind, person, "prof1", null, _time.Now);
-        var fields = new Dictionary<string, string> { ["motivo_consulta"] = "Dolor", ["plan"] = "Reposo" };
+        var fields = new Dictionary<string, string> { ["motivo_consulta"] = "Dolor", ["conducta"] = "Reposo" };
         var digest = RecordFields.Digest(fields);
 
         // 1. unknown_record
@@ -237,10 +237,10 @@ public sealed class HealthToolTests : IDisposable
         Assert.NotNull(signed.ContentHash);
         Assert.Equal("Consulta de control", signed.Fields["motivo_consulta"]);
         Assert.Equal("No consta.", signed.Fields["enfermedad_actual"]);
-        Assert.Equal("No consta.", signed.Fields["antecedentes"]);
-        Assert.Equal("No consta.", signed.Fields["examen"]);
+        Assert.Equal("No consta.", signed.Fields["antecedentes_personales"]);
+        Assert.Equal("No consta.", signed.Fields["biomicroscopia-right"]);
         Assert.Equal("No consta.", signed.Fields["diagnostico"]);
-        Assert.Equal("No consta.", signed.Fields["plan"]);
+        Assert.Equal("No consta.", signed.Fields["conducta"]);
     }
 
     [Fact]
@@ -461,5 +461,274 @@ public sealed class HealthToolTests : IDisposable
         var note = Assert.Single(_records.Notes.For(signedId));
         Assert.Equal("Dr. Dos", note.Fields["signer.name"]);
         Assert.Equal("RM-99999", note.Fields["signer.registration"]);
+    }
+
+    // ---- N019: medidas, «No consta.» por campo y carry (§B.2) ----
+
+    [Theory]
+    [InlineData("agudeza_visual-right-uncorrected", "20/abc")]
+    [InlineData("agudeza_visual-left-corrected", "20/5")]
+    [InlineData("presion_intraocular-right", "81")]
+    [InlineData("presion_intraocular-left", "15.5")]
+    public void Guardar_atencion_con_medida_invalida_da_bad_measure_y_no_modifica_el_borrador(string field, string badValue)
+    {
+        var personId = CreateCompletePerson();
+        var recordId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(recordId, new Dictionary<string, string> { ["motivo_consulta"] = "Previo" }, _time.Now);
+
+        var fields = new Dictionary<string, string> { ["motivo_consulta"] = "Cambio", [field] = badValue };
+        var res = CreateTool(fields).Execute(new ActionId("guardar_atencion"), new Dictionary<string, string>
+        {
+            ["record"] = recordId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["fields_digest"] = RecordFields.Digest(fields),
+        });
+
+        Assert.Equal(ToolStatus.Rejected, res.Status);
+        Assert.Equal("bad_measure", res.Reason);
+        var stored = _records.Open(recordId)!;
+        Assert.Equal("Previo", stored.Fields["motivo_consulta"]);
+        Assert.False(stored.Fields.ContainsKey(field));
+    }
+
+    [Theory]
+    [InlineData("biomicroscopia")]
+    [InlineData("agudeza_visual")]
+    [InlineData("carried.from")]
+    [InlineData("antecedentes")]
+    public void Guardar_atencion_con_clave_sin_ojo_retirada_o_de_origen_da_unknown_field(string forbiddenKey)
+    {
+        var personId = CreateCompletePerson();
+        var recordId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        var fields = new Dictionary<string, string> { [forbiddenKey] = "valor" };
+
+        var res = CreateTool(fields).Execute(new ActionId("guardar_atencion"), new Dictionary<string, string>
+        {
+            ["record"] = recordId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["fields_digest"] = RecordFields.Digest(fields),
+        });
+
+        Assert.Equal(ToolStatus.Rejected, res.Status);
+        Assert.Equal("unknown_field", res.Reason);
+    }
+
+    [Fact]
+    public void Guardar_atencion_recorta_medidas_acepta_medida_vacia_y_conserva_retirados()
+    {
+        var personId = CreateCompletePerson();
+        var recordId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(recordId, new Dictionary<string, string> { ["antecedentes"] = "Antecedente plantilla 1" }, _time.Now);
+
+        var fields = new Dictionary<string, string>
+        {
+            ["agudeza_visual-right-uncorrected"] = " 20/40 ",
+            ["agudeza_visual-right-corrected"] = "   ",
+            ["presion_intraocular-right"] = " 16 ",
+            ["motivo_consulta"] = "  Ojo rojo  ",
+        };
+        var res = CreateTool(fields).Execute(new ActionId("guardar_atencion"), new Dictionary<string, string>
+        {
+            ["record"] = recordId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["fields_digest"] = RecordFields.Digest(fields),
+        });
+
+        Assert.Equal(ToolStatus.Done, res.Status);
+        var stored = _records.Open(recordId)!;
+        Assert.Equal("20/40", stored.Fields["agudeza_visual-right-uncorrected"]);
+        Assert.Equal(string.Empty, stored.Fields["agudeza_visual-right-corrected"]);
+        Assert.Equal("16", stored.Fields["presion_intraocular-right"]);
+        Assert.Equal("  Ojo rojo  ", stored.Fields["motivo_consulta"]);
+        Assert.Equal("Antecedente plantilla 1", stored.Fields["antecedentes"]);
+    }
+
+    [Fact]
+    public void Firmar_atencion_pone_No_consta_solo_en_el_ojo_vacio_de_un_obligatorio()
+    {
+        var personId = CreateCompletePerson();
+        var recordId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(recordId, new Dictionary<string, string>
+        {
+            ["biomicroscopia-right"] = "Córnea transparente",
+            ["biomicroscopia-left"] = "   ",
+            ["agudeza_visual-right-uncorrected"] = "20/20",
+        }, _time.Now);
+
+        var res = CreateTool().Execute(new ActionId("firmar_atencion"), new Dictionary<string, string>
+        {
+            ["record"] = recordId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+        });
+
+        Assert.Equal(ToolStatus.Done, res.Status);
+        var signed = _records.Open(recordId)!;
+        Assert.Equal("Córnea transparente", signed.Fields["biomicroscopia-right"]);
+        Assert.Equal("No consta.", signed.Fields["biomicroscopia-left"]);
+        Assert.Equal("20/20", signed.Fields["agudeza_visual-right-uncorrected"]);
+        Assert.Equal("No consta.", signed.Fields["agudeza_visual-right-corrected"]);
+        Assert.Equal("No consta.", signed.Fields["agudeza_visual-left-uncorrected"]);
+        Assert.Equal("No consta.", signed.Fields["agudeza_visual-left-corrected"]);
+    }
+
+    [Fact]
+    public void Firmar_atencion_no_toca_opcional_vacio_y_completa_opcional_a_medias()
+    {
+        var personId = CreateCompletePerson();
+
+        // 1. Gonioscopia del todo vacía: ninguna clave suya queda con "No consta."
+        var emptyOptId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        Assert.Equal(ToolStatus.Done, CreateTool().Execute(new ActionId("firmar_atencion"), new Dictionary<string, string>
+        {
+            ["record"] = emptyOptId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+        }).Status);
+        var signedEmpty = _records.Open(emptyOptId)!;
+        Assert.False(signedEmpty.Fields.ContainsKey("gonioscopia-right"));
+        Assert.False(signedEmpty.Fields.ContainsKey("gonioscopia-left"));
+
+        // 2. Gonioscopia con un ojo escrito: el otro queda "No consta."
+        var partialOptId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(partialOptId, new Dictionary<string, string> { ["gonioscopia-right"] = "Ángulo abierto grado IV" }, _time.Now);
+        Assert.Equal(ToolStatus.Done, CreateTool().Execute(new ActionId("firmar_atencion"), new Dictionary<string, string>
+        {
+            ["record"] = partialOptId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+        }).Status);
+        var signedPartial = _records.Open(partialOptId)!;
+        Assert.Equal("Ángulo abierto grado IV", signedPartial.Fields["gonioscopia-right"]);
+        Assert.Equal("No consta.", signedPartial.Fields["gonioscopia-left"]);
+    }
+
+    [Fact]
+    public void Crear_atencion_con_carry_yes_trae_claves_carry_de_la_ultima_firmada_y_omite_No_consta()
+    {
+        var personId = CreateCompletePerson();
+        var signedId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(signedId, new Dictionary<string, string>
+        {
+            ["motivo_consulta"] = "Motivo previo no carry",
+            ["antecedentes_personales"] = "Hipertensión controlada",
+            ["antecedentes_familiares"] = "No consta.",
+            ["correccion_y_medicamentos"] = "Lentes progresivos",
+            ["examenes_complementarios"] = "OCT normal 2026",
+            ["diagnostico"] = "Astigmatismo",
+        }, _time.Now);
+        _records.Sign(signedId, "ws1", _time.Now);
+
+        _time.Advance(TimeSpan.FromDays(10));
+        var res = CreateTool().Execute(new ActionId("crear_atencion"), new Dictionary<string, string>
+        {
+            ["person"] = personId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["carry"] = "yes",
+        });
+
+        Assert.Equal(ToolStatus.Done, res.Status);
+        Assert.Equal(signedId.ToString(CultureInfo.InvariantCulture), res.Data["carried_from"]);
+
+        var draft = _records.Open(long.Parse(res.Data["record"], CultureInfo.InvariantCulture))!;
+        Assert.Equal("Hipertensión controlada", draft.Fields["antecedentes_personales"]);
+        Assert.Equal("Lentes progresivos", draft.Fields["correccion_y_medicamentos"]);
+        Assert.Equal("OCT normal 2026", draft.Fields["examenes_complementarios"]);
+        Assert.Equal(signedId.ToString(CultureInfo.InvariantCulture), draft.Fields["carried.from"]);
+        Assert.False(draft.Fields.ContainsKey("antecedentes_familiares"));
+        Assert.False(draft.Fields.ContainsKey("motivo_consulta"));
+        Assert.False(draft.Fields.ContainsKey("diagnostico"));
+    }
+
+    [Fact]
+    public void Crear_atencion_con_borrador_mas_reciente_copia_de_la_firmada_no_del_borrador()
+    {
+        var personId = CreateCompletePerson();
+
+        // 1. Atención firmada anterior
+        var signedId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(signedId, new Dictionary<string, string>
+        {
+            ["antecedentes_personales"] = "Antecedente firmado real",
+        }, _time.Now);
+        _records.Sign(signedId, "ws1", _time.Now);
+
+        // 2. Borrador más reciente sin firmar, con texto distinto
+        _time.Advance(TimeSpan.FromHours(2));
+        var newerDraftId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(newerDraftId, new Dictionary<string, string>
+        {
+            ["antecedentes_personales"] = "Texto sin revisar de borrador",
+        }, _time.Now);
+
+        // 3. Crear atención nueva con carry=yes: debe copiar de la firmada, no del borrador más reciente (M4)
+        _time.Advance(TimeSpan.FromHours(1));
+        var res = CreateTool().Execute(new ActionId("crear_atencion"), new Dictionary<string, string>
+        {
+            ["person"] = personId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["carry"] = "yes",
+        });
+
+        Assert.Equal(ToolStatus.Done, res.Status);
+        Assert.Equal(signedId.ToString(CultureInfo.InvariantCulture), res.Data["carried_from"]);
+        var created = _records.Open(long.Parse(res.Data["record"], CultureInfo.InvariantCulture))!;
+        Assert.Equal("Antecedente firmado real", created.Fields["antecedentes_personales"]);
+        Assert.Equal(signedId.ToString(CultureInfo.InvariantCulture), created.Fields["carried.from"]);
+    }
+
+    [Fact]
+    public void Crear_atencion_sin_carry_sin_firmada_o_solo_con_No_consta_deja_borrador_vacio()
+    {
+        var personId = CreateCompletePerson();
+
+        // 1. Sin ninguna atención firmada previa
+        var rNoSigned = CreateTool().Execute(new ActionId("crear_atencion"), new Dictionary<string, string>
+        {
+            ["person"] = personId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["carry"] = "yes",
+        });
+        Assert.Equal(ToolStatus.Done, rNoSigned.Status);
+        Assert.False(rNoSigned.Data.ContainsKey("carried_from"));
+        Assert.Empty(_records.Open(long.Parse(rNoSigned.Data["record"], CultureInfo.InvariantCulture))!.Fields);
+
+        // 2. Con firmada previa cuyos campos carry son todos "No consta."
+        var onlyNotRecordedId = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(onlyNotRecordedId, new Dictionary<string, string>
+        {
+            ["antecedentes_personales"] = "No consta.",
+            ["antecedentes_familiares"] = "No consta.",
+            ["correccion_y_medicamentos"] = "No consta.",
+        }, _time.Now);
+        _records.Sign(onlyNotRecordedId, "ws1", _time.Now);
+
+        _time.Advance(TimeSpan.FromHours(1));
+        var rOnlyNotRecorded = CreateTool().Execute(new ActionId("crear_atencion"), new Dictionary<string, string>
+        {
+            ["person"] = personId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["carry"] = "yes",
+        });
+        Assert.Equal(ToolStatus.Done, rOnlyNotRecorded.Status);
+        Assert.False(rOnlyNotRecorded.Data.ContainsKey("carried_from"));
+        Assert.Empty(_records.Open(long.Parse(rOnlyNotRecorded.Data["record"], CultureInfo.InvariantCulture))!.Fields);
+
+        // 3. Con firmada previa con datos reales pero carry=no
+        _time.Advance(TimeSpan.FromHours(1));
+        var signedWithData = _records.CreateDraft(HealthDeclarations.RecordKind, personId, "prof1", null, _time.Now);
+        _records.SaveDraft(signedWithData, new Dictionary<string, string>
+        {
+            ["antecedentes_personales"] = "Diabetes tipo 2",
+        }, _time.Now);
+        _records.Sign(signedWithData, "ws1", _time.Now);
+
+        _time.Advance(TimeSpan.FromHours(1));
+        var rCarryNo = CreateTool().Execute(new ActionId("crear_atencion"), new Dictionary<string, string>
+        {
+            ["person"] = personId.ToString(CultureInfo.InvariantCulture),
+            ["by"] = "prof1",
+            ["carry"] = "no",
+        });
+        Assert.Equal(ToolStatus.Done, rCarryNo.Status);
+        Assert.False(rCarryNo.Data.ContainsKey("carried_from"));
+        Assert.Empty(_records.Open(long.Parse(rCarryNo.Data["record"], CultureInfo.InvariantCulture))!.Fields);
     }
 }

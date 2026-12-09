@@ -160,11 +160,13 @@ public sealed class HealthDesk
             return ToolResult.Rejected("forbidden");
         }
 
+        // Solo quien puede leer historias trae lo de la anterior: crear no puede ser una puerta trasera para leer (N019, D4).
         return _gateway.Run(user, workstation, "crear_atencion",
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["person"] = person.ToString(CultureInfo.InvariantCulture),
                 ["reference"] = reference ?? string.Empty,
+                ["carry"] = CanRead(user) ? "yes" : "no",
             },
             new Dictionary<string, string>(StringComparer.Ordinal),
             authorizedBy: null);

@@ -64,9 +64,13 @@ internal sealed class HealthTool : IToolPort
         }
 
         var reference = Text(arguments, "reference").Trim();
+        var now = _time.GetLocalNow();
         var record = _records.CreateDraft(HealthDeclarations.RecordKind, person, Text(arguments, "by"),
-            reference.Length == 0 ? null : reference, _time.GetLocalNow());
-        return Done(record);
+            reference.Length == 0 ? null : reference, now);
+
+        // Traer lo anterior solo si quien crea puede leer historias: lo decide HealthDesk, no la puerta (N019, D4).
+        var carried = Text(arguments, "carry") == "yes" ? EncounterCarry.Into(_records, _template, person, record, now) : null;
+        return Done(record, carried);
     }
 
     private ToolResult Save(IReadOnlyDictionary<string, string> arguments)
@@ -76,7 +80,7 @@ internal sealed class HealthTool : IToolPort
             return rejection;
         }
 
-        if (_fields.Keys.Any(key => _template.Sections.All(section => section.Id != key)))
+        if (_fields.Keys.Any(key => _template.SectionOf(key) is null))
         {
             return ToolResult.Rejected("unknown_field");
         }
@@ -86,11 +90,16 @@ internal sealed class HealthTool : IToolPort
             return ToolResult.Rejected("bad_digest");
         }
 
-        // Los campos que llegan sustituyen a los suyos; los que no llegan conservan lo que tenían.
+        if (Measures() is { } measure)
+        {
+            return measure;
+        }
+
+        // Los campos que llegan sustituyen a los suyos; los que no llegan conservan lo que tenían, también los retirados.
         var merged = new Dictionary<string, string>(_records.Open(draft.Id)!.Fields, StringComparer.Ordinal);
         foreach (var (key, value) in _fields)
         {
-            merged[key] = value;
+            merged[key] = IsMeasure(key) ? value.Trim() : value;
         }
 
         _records.SaveDraft(draft.Id, merged, _time.GetLocalNow());
@@ -114,15 +123,9 @@ internal sealed class HealthTool : IToolPort
             return ToolResult.Rejected("missing_registration");
         }
 
-        // Un apartado obligatorio vacío se firma con su texto de «No consta.», no se deja en blanco (ADR 0040).
+        // Cada campo vacío de un obligatorio se firma con «No consta.», no solo el apartado entero (ADR 0040, N019 D2).
         var fields = new Dictionary<string, string>(_records.Open(draft.Id)!.Fields, StringComparer.Ordinal);
-        foreach (var section in _template.Sections.Where(section => section.Required))
-        {
-            if (!fields.TryGetValue(section.Id, out var text) || text.Trim().Length == 0)
-            {
-                fields[section.Id] = _template.NotRecorded;
-            }
-        }
+        SectionFill.NotRecorded(_template, fields);
 
         // Lo firmado lleva quién era la persona y quién firmó: la huella los cubre (ADR 0041).
         CopyInto(fields, EncounterSnapshot.Of(person));
@@ -176,6 +179,26 @@ internal sealed class HealthTool : IToolPort
         });
     }
 
+    /// <summary>Comprueba que cada agudeza y cada presión escritas se aceptan (N019, D3).</summary>
+    /// <returns>El rechazo <c>bad_measure</c>, o <see langword="null"/> si todas son válidas o están vacías.</returns>
+    /// <remarks>Un campo de medida vacío no se valida: vacío es «no examinado», y eso lo dice «No consta.» al firmar.</remarks>
+    private ToolResult? Measures()
+    {
+        foreach (var (key, value) in _fields)
+        {
+            if (_template.SectionOf(key) is { Kind: SectionKind.Acuity or SectionKind.Pressure } section
+                && value.Trim().Length > 0
+                && !_template.Measures.Accepts(section.Kind, value))
+            {
+                return ToolResult.Rejected("bad_measure");
+            }
+        }
+
+        return null;
+    }
+
+    private bool IsMeasure(string key) => _template.SectionOf(key) is { Kind: SectionKind.Acuity or SectionKind.Pressure };
+
     /// <summary>Comprueba que el documento existe y es de la clase de la historia.</summary>
     /// <param name="arguments">Los argumentos, con <c>record</c>.</param>
     /// <param name="found">El resumen del documento, si no hay rechazo.</param>
@@ -218,8 +241,16 @@ internal sealed class HealthTool : IToolPort
         return null;
     }
 
-    private static ToolResult Done(long record) =>
-        ToolResult.Done(new Dictionary<string, string> { ["record"] = record.ToString(CultureInfo.InvariantCulture) });
+    private static ToolResult Done(long record, long? carriedFrom = null)
+    {
+        var data = new Dictionary<string, string>(StringComparer.Ordinal) { ["record"] = record.ToString(CultureInfo.InvariantCulture) };
+        if (carriedFrom is { } origin)
+        {
+            data["carried_from"] = origin.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return ToolResult.Done(data);
+    }
 
     private static string Text(IReadOnlyDictionary<string, string> arguments, string key) =>
         arguments.TryGetValue(key, out var value) ? value : string.Empty;

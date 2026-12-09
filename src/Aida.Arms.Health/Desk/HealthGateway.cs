@@ -106,6 +106,11 @@ internal sealed class HealthGateway
                     data["note"] = note;
                 }
 
+                if (result.Data.TryGetValue("carried_from", out var carriedFrom))
+                {
+                    data["carried_from"] = carriedFrom;
+                }
+
                 _audit.Record(work.Connection, work.Transaction, HealthDeclarations.Changed, user.Actor, workstation, data);
                 work.Commit();
             }

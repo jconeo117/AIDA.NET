@@ -9,8 +9,12 @@
   - **N018** trae la identificación y la firma con registro profesional: crear y firmar exigen la identificación de
     A8, firmar exige el registro profesional, y lo firmado guarda una copia de quién era la persona y quién firmó
     ([0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)).
+  - **N019** trae el examen de oftalmología:
+    - la plantilla 2 de A8, por grupos;
+    - apartados por ojo, con la agudeza visual y la presión intraocular validadas;
+    - los apartados que se traen de la última atención firmada, con su origen;
+    - las atenciones de la plantilla 1, leídas con sus apartados de entonces.
   - Después:
-    - N019, el examen de oftalmología (plantilla 2, por ojo, agudeza visual y presión intraocular);
     - N020, la fórmula de lentes;
     - N021, CIE-10 y RIPS de lo institucional;
     - N022, el consentimiento de la dilatación;
@@ -41,8 +45,8 @@ puertos de captura por interfaz, nunca `Aida.Capture` directamente.
 | Espacio de nombres | Tipos públicos | Para qué |
 |---|---|---|
 | `Aida.Arms.Health` | `HealthDeclarations` | El id del brazo, sus permisos, su clase de hecho (`health_changed`) y su clase de documento |
-| `Aida.Arms.Health.Setup` | `HealthManifest`, `EncounterTemplate`, `EncounterSection` | Las acciones de `arm.yaml` y los apartados de la atención, con sus textos |
-| `Aida.Arms.Health.Desk` | `HealthDesk`, `EncounterList`, `EncounterView`, `EncounterLine`, `EncounterNote`, `EncounterIdentity` | Ver las atenciones de una persona, abrir una, escribir el borrador, firmarlo y aclararlo, siempre con la contraseña |
+| `Aida.Arms.Health.Setup` | `HealthManifest`, `EncounterTemplate`, `EncounterSection`, `EncounterGroup`, `SectionKind`, `MeasureRules` | Las acciones de `arm.yaml` y los apartados de la atención, con sus textos |
+| `Aida.Arms.Health.Desk` | `HealthDesk`, `EncounterList`, `EncounterView`, `EncounterLine`, `EncounterNote`, `EncounterIdentity`, `EncounterEntry` | Ver las atenciones de una persona, abrir una, escribir el borrador, firmarlo y aclararlo, siempre con la contraseña |
 
 ## Lo que no hace
 - No referencia otro brazo (agenda, facturación, inventario) ni ningún adaptador. La cita atendida de la que sale una
