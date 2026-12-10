@@ -22,18 +22,7 @@
         }
     </div>
     <EncounterIdentityPanel Identity="_view.Identity" />
-    <datalist id="acuity-values">
-        @foreach (var value in Template.Measures.AcuityValues)
-        {
-            <option value="@value" />
-        }
-    </datalist>
-    <datalist id="pressure-values">
-        @foreach (var value in Template.Measures.PressureValues)
-        {
-            <option value="@value" />
-        }
-    </datalist>
+    <MeasureLists />
     <EditForm Model="Encounter" FormName="health-encounter" method="post" OnSubmit="Submit">
         @if (_message is not null)
         {
@@ -68,23 +57,17 @@
         }
         else if (_view.CanEdit)
         {
-            @if (_view.Missing.Count > 0)
+            <EncounterGapsPanel Gaps="_view.Gaps" Chosen="_chosen" Record="Id" />
+            @if (!_view.Gaps.Any(gap => !gap.ReasonAllowed))
             {
-                <p>@Template["missing_warning"]</p>
-                <ul>
-                    @foreach (var missing in _view.Missing)
-                    {
-                        <li>@missing.Label</li>
-                    }
-                </ul>
+                <label>
+                    @Template["password_label"]
+                    <input type="password" name="Encounter.Password" autocomplete="current-password" />
+                </label>
+                <div class="side-actions">
+                    <button type="submit" name="Encounter.Step" value="sign">@Template["sign_button"]</button>
+                </div>
             }
-            <label>
-                @Template["password_label"]
-                <input type="password" name="Encounter.Password" autocomplete="current-password" />
-            </label>
-            <div class="side-actions">
-                <button type="submit" name="Encounter.Step" value="sign">@Template["sign_button"]</button>
-            </div>
         }
         else
         {
@@ -118,6 +101,9 @@
 
     /// <summary>Lo que llegó en el último intento rechazado; la pantalla lo repinta en vez de lo guardado (N019, D6).</summary>
     private Dictionary<string, string>? _posted;
+
+    /// <summary>Los motivos que quien firma eligió en el último intento de firma rechazado; se repintan, la contraseña no.</summary>
+    private Dictionary<string, string>? _chosen;
 
     protected override void OnInitialized()
     {
@@ -182,7 +168,7 @@
                     break;
                 }
 
-                var signed = Desk.Sign(_user, workstation, Id, Encounter.Password ?? string.Empty);
+                var signed = Desk.Sign(_user, workstation, Id, Encounter.Password ?? string.Empty, Encounter.Reasons);
                 if (signed.Status == ToolStatus.Done)
                 {
                     Navigation.NavigateTo($"/historia/atencion/{Id.ToString(CultureInfo.InvariantCulture)}", forceLoad: true);
@@ -192,6 +178,7 @@
                 _reviewing = true;
                 _message = Template.Reason(signed.Reason);
                 _posted = null;
+                _chosen = Encounter.Reasons;
                 break;
         }
 

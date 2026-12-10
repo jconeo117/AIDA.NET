@@ -31,9 +31,7 @@ internal static class EncounterViews
         var identity = (draft ? null : EncounterSnapshot.Identity(content.Fields))
             ?? (person is null ? EmptyIdentity() : EncounterSnapshot.Identity(person));
         var entries = Entries(content.Fields, template, draft);
-        var missing = draft
-            ? template.Sections.Where(section => section.Required && HasEmpty(section, content.Fields)).ToList()
-            : [];
+        var gaps = draft ? EncounterGaps.Of(template, content.Fields) : [];
         var signedNotes = draft
             ? new List<EncounterNote>()
             : notes.Select(note => new EncounterNote(note.Id, names.GetValueOrDefault(note.Author, note.Author), note.SignedAt,
@@ -42,7 +40,7 @@ internal static class EncounterViews
                 .ToList();
         return new EncounterView(summary.Id, summary.Person, identity.Name, summary.Status,
             names.GetValueOrDefault(summary.Author, summary.Author), summary.CreatedAt, summary.SignedAt, content.ContentHash,
-            entries, missing, draft && mine, signedNotes, identity, draft ? null : Registration(content.Fields),
+            entries, gaps, draft && mine, signedNotes, identity, draft ? null : Registration(content.Fields),
             CarriedFrom(content.Fields));
     }
 
@@ -73,9 +71,6 @@ internal static class EncounterViews
 
     private static bool HasText(EncounterSection section, IReadOnlyDictionary<string, string> fields) =>
         section.FieldKeys.Any(key => fields.GetValueOrDefault(key, string.Empty).Trim().Length > 0);
-
-    private static bool HasEmpty(EncounterSection section, IReadOnlyDictionary<string, string> fields) =>
-        section.FieldKeys.Any(key => fields.GetValueOrDefault(key, string.Empty).Trim().Length == 0);
 
     private static EncounterIdentity EmptyIdentity() => new(string.Empty, string.Empty, null, null, null, null, null, null, null);
 

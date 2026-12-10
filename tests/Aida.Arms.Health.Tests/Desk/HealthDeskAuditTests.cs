@@ -99,8 +99,8 @@ public sealed class HealthDeskAuditTests : IDisposable
         // 1. Borrador vacío: faltan las 15 secciones requeridas, pero observaciones (opcional) no
         var v1 = _desk.Open(_prof, "puesto-1", recordId);
         Assert.NotNull(v1);
-        Assert.Equal(15, v1.Missing.Count);
-        Assert.DoesNotContain(v1.Missing, s => s.Id == "observaciones");
+        Assert.Equal(15, v1.Gaps.Count);
+        Assert.DoesNotContain(v1.Gaps, g => g.Section.Id == "observaciones");
 
         // 2. Borrador con todas las requeridas llenas
         var allReq = new Dictionary<string, string>
@@ -110,10 +110,8 @@ public sealed class HealthDeskAuditTests : IDisposable
             ["antecedentes_personales"] = "Ninguno",
             ["antecedentes_familiares"] = "Ninguno",
             ["correccion_y_medicamentos"] = "Ninguno",
-            ["agudeza_visual-right-uncorrected"] = "20/20",
-            ["agudeza_visual-right-corrected"] = "20/20",
-            ["agudeza_visual-left-uncorrected"] = "20/25",
-            ["agudeza_visual-left-corrected"] = "20/20",
+            ["agudeza_sin_correccion-right"] = "20/20",
+            ["agudeza_sin_correccion-left"] = "20/25",
             ["examen_externo-right"] = "Normal",
             ["examen_externo-left"] = "Normal",
             ["motilidad-right"] = "Normal",
@@ -135,16 +133,16 @@ public sealed class HealthDeskAuditTests : IDisposable
 
         var v2 = _desk.Open(_prof, "puesto-1", recordId);
         Assert.NotNull(v2);
-        Assert.Empty(v2.Missing);
+        Assert.Empty(v2.Gaps);
 
-        // 3. Firmado: Missing siempre vacío
+        // 3. Firmado: Gaps siempre vacío
         var signRes = _desk.Sign(_prof, "puesto-1", recordId, "contrasena1");
         Assert.Equal(ToolStatus.Done, signRes.Status);
 
         var v3 = _desk.Open(_prof, "puesto-1", recordId);
         Assert.NotNull(v3);
         Assert.Equal(RecordStatus.Signed, v3.Status);
-        Assert.Empty(v3.Missing);
+        Assert.Empty(v3.Gaps);
     }
 
     private static string FindRepoRoot()

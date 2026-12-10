@@ -8,7 +8,7 @@ namespace Aida.Arms.Health.Actions;
 /// <remarks>
 /// <para>Los antecedentes, la corrección y los medicamentos previos, y los resultados de exámenes complementarios se copian una
 /// vez a cada atención nueva, en vez de volver a escribirse en cada control. Solo se copian los apartados marcados
-/// <c>carry</c>, y solo lo que tiene texto: un «No consta.» no es un dato que traer.</para>
+/// <c>carry</c>, y solo lo que tiene texto y no se firmó con un motivo: un campo con motivo no es un dato que traer.</para>
 /// <para>El origen es la firmada más reciente. Una atención en borrador más reciente no vale: no se firmó, y su texto puede
 /// ser una prueba a medias que nadie revisó.</para>
 /// <para>Deja <c>carried.from</c> con el id del origen, para que quien revise el borrador sepa de dónde vino cada texto. La
@@ -38,7 +38,7 @@ internal static class EncounterCarry
         foreach (var key in template.Sections.Where(section => section.Carry).SelectMany(section => section.FieldKeys))
         {
             var value = source.Fields.GetValueOrDefault(key, string.Empty);
-            if (value.Trim().Length > 0 && value != template.NotRecorded)
+            if (value.Trim().Length > 0 && !source.Fields.ContainsKey(EncounterGaps.AbsentPrefix + key))
             {
                 carried[key] = value;
             }

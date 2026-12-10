@@ -1,0 +1,60 @@
+@using Aida.Arms.Health.Desk
+@using Aida.Arms.Health.Setup
+@inject EncounterTemplate Template
+
+@{
+    var core = Gaps.Where(gap => !gap.ReasonAllowed).ToList();
+    var open = Gaps.Where(gap => gap.ReasonAllowed).ToList();
+}
+@if (core.Count > 0)
+{
+    <p>@Template["core_missing"]</p>
+    <ul>
+        @foreach (var gap in core)
+        {
+            <li>@gap.Section.Label</li>
+        }
+    </ul>
+    <p><a href="/historia/atencion/@Record.ToString(System.Globalization.CultureInfo.InvariantCulture)">@Template["back_to_edit"]</a></p>
+}
+@if (open.Count > 0)
+{
+    <p>@Template["gaps_title"]</p>
+    @foreach (var gap in open)
+    {
+        var caption = gap.FieldKeys.Count == 1
+            ? FieldCaption.Of(Template, gap.Section, gap.Section.FieldKeys.ToList().IndexOf(gap.FieldKeys[0]))
+            : string.Empty;
+        <p>
+            @gap.Section.Label
+            @if (caption.Length > 0)
+            {
+                <small>@caption</small>
+            }
+        </p>
+        <select name="Encounter.Reasons[@gap.Key]" required>
+            <option value="">@Template["gap_choose"]</option>
+            @foreach (var reason in Template.AbsentReasons)
+            {
+                <option value="@reason.Id" selected="@IsChosen(gap.Key, reason.Id)">@reason.Label</option>
+            }
+        </select>
+    }
+}
+
+@code {
+    /// <summary>Los huecos de la atención, en su orden.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<EncounterGap> Gaps { get; set; } = [];
+
+    /// <summary>La atención que se revisa: el enlace de «Volver a escribir» abre su editor.</summary>
+    [Parameter, EditorRequired]
+    public long Record { get; set; }
+
+    /// <summary>Los motivos que quien firma eligió en el último intento rechazado; se repintan para no volver a elegirlos.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string>? Chosen { get; set; }
+
+    private bool IsChosen(string key, string id) =>
+        Chosen is not null && Chosen.TryGetValue(key, out var chosen) && chosen == id;
+}

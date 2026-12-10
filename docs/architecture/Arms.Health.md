@@ -14,12 +14,16 @@
     - apartados por ojo, con la agudeza visual y la presión intraocular validadas;
     - los apartados que se traen de la última atención firmada, con su origen;
     - las atenciones de la plantilla 1, leídas con sus apartados de entonces.
+  - **N020** trae el motivo de lo vacío: el profesional elige por qué falta cada hueco, y AIDA ya no escribe
+    «No consta.» por su cuenta ([0042](../adr/0042-lo-vacio-lleva-el-motivo-del-profesional.md)). La agudeza visual se
+    parte en sin corrección, con corrección, estenopeica y visión próxima.
   - Después:
-    - N020, la fórmula de lentes;
-    - N021, CIE-10 y RIPS de lo institucional;
-    - N022, el consentimiento de la dilatación;
+    - N021 y N022, las copias automáticas y recuperar el acceso de administración (en la plataforma);
+    - N023, la fórmula de lentes;
+    - N024, CIE-10 y RIPS;
+    - N025, el consentimiento de la dilatación;
     - en M5, el dictado.
-- **ADR:** [0002](../adr/0002-agnosticismo-de-dominio.md), [0007](../adr/0007-autoridad-y-puerta-de-herramientas.md), [0011](../adr/0011-brazos-y-comunicacion.md), [0013](../adr/0013-python-como-oraculo.md), [0021](../adr/0021-local-primero-y-salidas-autorizadas.md), [0022](../adr/0022-facturacion-con-emisor-externo.md), [0038](../adr/0038-la-persona-en-la-plataforma.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md), [0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)
+- **ADR:** [0002](../adr/0002-agnosticismo-de-dominio.md), [0007](../adr/0007-autoridad-y-puerta-de-herramientas.md), [0011](../adr/0011-brazos-y-comunicacion.md), [0013](../adr/0013-python-como-oraculo.md), [0021](../adr/0021-local-primero-y-salidas-autorizadas.md), [0022](../adr/0022-facturacion-con-emisor-externo.md), [0038](../adr/0038-la-persona-en-la-plataforma.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md), [0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md), [0042](../adr/0042-lo-vacio-lleva-el-motivo-del-profesional.md)
 
 ## Responsabilidad
 La atención clínica:
@@ -45,8 +49,8 @@ puertos de captura por interfaz, nunca `Aida.Capture` directamente.
 | Espacio de nombres | Tipos públicos | Para qué |
 |---|---|---|
 | `Aida.Arms.Health` | `HealthDeclarations` | El id del brazo, sus permisos, su clase de hecho (`health_changed`) y su clase de documento |
-| `Aida.Arms.Health.Setup` | `HealthManifest`, `EncounterTemplate`, `EncounterSection`, `EncounterGroup`, `SectionKind`, `MeasureRules` | Las acciones de `arm.yaml` y los apartados de la atención, con sus textos |
-| `Aida.Arms.Health.Desk` | `HealthDesk`, `EncounterList`, `EncounterView`, `EncounterLine`, `EncounterNote`, `EncounterIdentity`, `EncounterEntry` | Ver las atenciones de una persona, abrir una, escribir el borrador, firmarlo y aclararlo, siempre con la contraseña |
+| `Aida.Arms.Health.Setup` | `HealthManifest`, `EncounterTemplate`, `EncounterSection`, `EncounterGroup`, `SectionKind`, `MeasureRules`, `AbsentReason` | Las acciones de `arm.yaml` y los apartados de la atención, con sus textos |
+| `Aida.Arms.Health.Desk` | `HealthDesk`, `EncounterList`, `EncounterView`, `EncounterLine`, `EncounterNote`, `EncounterIdentity`, `EncounterEntry`, `EncounterGap` | Ver las atenciones de una persona, abrir una, escribir el borrador, firmarlo y aclararlo, siempre con la contraseña |
 
 ## Lo que no hace
 - No referencia otro brazo (agenda, facturación, inventario) ni ningún adaptador. La cita atendida de la que sale una

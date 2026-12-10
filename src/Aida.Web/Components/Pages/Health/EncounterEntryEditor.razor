@@ -32,6 +32,10 @@ else
                 {
                     <input list="acuity-values" name="Encounter.Fields[@pair.Key]" value="@ValueOf(pair)" />
                 }
+                else if (Entry.Section.Kind == SectionKind.Near)
+                {
+                    <input list="near-values" name="Encounter.Fields[@pair.Key]" value="@ValueOf(pair)" />
+                }
                 else
                 {
                     <input list="pressure-values" name="Encounter.Fields[@pair.Key]" value="@ValueOf(pair)" />

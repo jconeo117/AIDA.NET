@@ -1,19 +1,27 @@
 # La atención: los apartados de la historia clínica (ADR 0040), con el contenido mínimo de A8 (ruta 141, respuesta del
-# abogado del 2026-12-07). Un apartado obligatorio con un campo vacío se firma con «not_recorded», y la pantalla avisa
-# antes. Los ids de la plantilla 1 que ya no se usan van en «retired», para leer lo firmado con ellos.
-not_recorded: "No consta."
+# abogado del 2026-12-07). Un campo vacío de un apartado obligatorio no se firma: el profesional elige su motivo (ADR 0042),
+# y la pantalla avisa antes. Los ids de la plantilla 1 que ya no se usan van en «retired», para leer lo firmado con ellos.
 groups:
   - {id: "anamnesis", label: "Anamnesis"}
   - {id: "examen_ocular", label: "Examen ocular y visual"}
   - {id: "estado_refractivo", label: "Estado refractivo y motor"}
   - {id: "diagnostico_y_plan", label: "Diagnóstico y plan de manejo"}
+absent_reasons:
+  - {id: "no_aplica", label: "No aplica"}
+  - {id: "no_realizado", label: "No se realizó (criterio clínico)"}
+  - {id: "no_colabora", label: "Paciente no colabora"}
+  - {id: "difiere", label: "Difiere a próximo control"}
+  - {id: "imposibilidad", label: "Imposibilidad anatómica o clínica"}
 sections:
-  - {id: "motivo_consulta", label: "Motivo de consulta", group: "anamnesis", kind: "text", required: true}
+  - {id: "motivo_consulta", label: "Motivo de consulta", group: "anamnesis", kind: "text", required: true, reason: false}
   - {id: "enfermedad_actual", label: "Enfermedad actual", group: "anamnesis", kind: "text", required: true}
   - {id: "antecedentes_personales", label: "Antecedentes personales, generales y oculares", group: "anamnesis", kind: "text", required: true, carry: true}
   - {id: "antecedentes_familiares", label: "Antecedentes familiares, generales y oculares", group: "anamnesis", kind: "text", required: true, carry: true}
   - {id: "correccion_y_medicamentos", label: "Uso previo de corrección óptica y de medicamentos", group: "anamnesis", kind: "text", required: true, carry: true}
-  - {id: "agudeza_visual", label: "Agudeza visual", group: "examen_ocular", kind: "acuity", required: true}
+  - {id: "agudeza_sin_correccion", label: "Agudeza visual sin corrección", group: "examen_ocular", kind: "acuity", required: true, reason: false}
+  - {id: "agudeza_con_correccion", label: "Agudeza visual con corrección", group: "examen_ocular", kind: "acuity", required: false}
+  - {id: "agudeza_estenopeico", label: "Agudeza visual con estenopeico", group: "examen_ocular", kind: "acuity", required: false}
+  - {id: "vision_proxima", label: "Visión próxima", group: "examen_ocular", kind: "near", required: false}
   - {id: "examen_externo", label: "Examen externo y de anexos", group: "examen_ocular", kind: "per_eye", required: true}
   - {id: "motilidad", label: "Motilidad ocular", group: "examen_ocular", kind: "per_eye", required: true}
   - {id: "pupilas", label: "Evaluación pupilar", group: "examen_ocular", kind: "per_eye", required: true}
@@ -26,8 +34,8 @@ sections:
   - {id: "vision_binocular", label: "Visión binocular y acomodación", group: "estado_refractivo", kind: "text", required: false}
   - {id: "queratometria", label: "Queratometría", group: "estado_refractivo", kind: "per_eye", required: false}
   - {id: "examenes_complementarios", label: "Resultados de exámenes complementarios", group: "diagnostico_y_plan", kind: "text", required: false, carry: true}
-  - {id: "diagnostico", label: "Impresión diagnóstica", group: "diagnostico_y_plan", kind: "text", required: true}
-  - {id: "conducta", label: "Conducta terapéutica", group: "diagnostico_y_plan", kind: "text", required: true}
+  - {id: "diagnostico", label: "Impresión diagnóstica", group: "diagnostico_y_plan", kind: "text", required: true, reason: false}
+  - {id: "conducta", label: "Conducta terapéutica", group: "diagnostico_y_plan", kind: "text", required: true, reason: false}
   - {id: "remisiones", label: "Remisiones", group: "diagnostico_y_plan", kind: "text", required: false}
   - {id: "control", label: "Recomendaciones y control", group: "diagnostico_y_plan", kind: "text", required: true}
   - {id: "observaciones", label: "Observaciones", group: "diagnostico_y_plan", kind: "text", required: false}
@@ -40,11 +48,16 @@ measures:
     numerator: 20
     min: 10
     max: 400
-    values: ["Cuenta dedos", "Movimiento de manos", "Percepción de luz", "No percibe luz"]
+    values: ["Cuenta dedos", "Movimiento de manos", "Percepción de luz", "No percibe luz", "Fija, central y mantiene"]
   pressure:
     min: 1
     max: 80
     values: ["Normal a la digitopresión", "Elevada a la digitopresión"]
+  near:
+    prefix: "J"
+    min: 1
+    max: 20
+    values: []
 texts:
   title: "Historia clínica"
   card_link: "Historia clínica"
@@ -53,7 +66,6 @@ texts:
   review_button: "Revisar y firmar"
   sign_button: "Firmar"
   password_label: "Su contraseña, para firmar"
-  missing_warning: "Estos apartados están vacíos y se firmarán como «No consta.»:"
   draft_of: "Borrador de {0}, {1}"
   signed_by: "Firmada por {0}, {1}"
   hash_label: "Huella"
@@ -85,8 +97,13 @@ texts:
   reason_missing_registration: "Su cuenta no tiene registro profesional. Pídale a administración que lo anote en Usuarios."
   eye_right: "Ojo derecho"
   eye_left: "Ojo izquierdo"
-  acuity_uncorrected: "Sin corrección"
-  acuity_corrected: "Con corrección"
+  gaps_title: "Antes de firmar, diga por qué falta cada uno:"
+  gap_choose: "Elija el motivo"
+  core_missing: "Estos apartados no se pueden firmar vacíos. Vuelva a escribirlos:"
+  back_to_edit: "Volver a escribir"
+  reason_missing_reason: "Falta el motivo de algún apartado vacío."
+  reason_missing_core: "Hay apartados que no se pueden firmar vacíos."
+  reason_bad_reason: "Un motivo no es válido. Revise y vuelva a firmar."
   pressure_unit: "mmHg"
   carried_from: "Algunos apartados se copiaron de una atención firmada anterior. Revíselos antes de firmar."
   carried_link: "Ver la atención de origen"

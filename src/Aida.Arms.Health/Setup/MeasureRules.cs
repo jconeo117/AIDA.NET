@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Aida.Arms.Health.Setup;
 
-/// <summary>Qué valores acepta una medida al guardar: la agudeza visual y la presión intraocular, de <c>encounter.yaml</c>.</summary>
+/// <summary>Qué valores acepta una medida al guardar: la agudeza visual, la presión intraocular y la visión próxima, de <c>encounter.yaml</c>.</summary>
 /// <remarks>
 /// <para>Se valida al guardar y no al firmar: ahí es donde quien escribe puede corregirlo, y lo firmado ya no se cambia
 /// (ADR 0040). Un valor que no se entiende, como «20/abc», no debe acabar firmado como dato clínico.</para>
@@ -14,11 +14,13 @@ public sealed class MeasureRules
 {
     private readonly AcuityLimits? _acuity;
     private readonly PressureLimits? _pressure;
+    private readonly NearLimits? _near;
 
-    internal MeasureRules(AcuityLimits? acuity, PressureLimits? pressure)
+    internal MeasureRules(AcuityLimits? acuity, PressureLimits? pressure, NearLimits? near)
     {
         _acuity = acuity;
         _pressure = pressure;
+        _near = near;
     }
 
     /// <summary>Los valores de agudeza visual que se eligen de la lista.</summary>
@@ -26,6 +28,9 @@ public sealed class MeasureRules
 
     /// <summary>Los valores de presión intraocular que se eligen de la lista.</summary>
     public IReadOnlyList<string> PressureValues => _pressure?.Values ?? [];
+
+    /// <summary>Los valores de visión próxima que se eligen de la lista.</summary>
+    public IReadOnlyList<string> NearValues => _near?.Values ?? [];
 
     /// <summary>Si un valor se acepta para ese tipo de apartado.</summary>
     /// <param name="kind">El tipo del apartado.</param>
@@ -38,6 +43,7 @@ public sealed class MeasureRules
         {
             SectionKind.Acuity => _acuity?.Accepts(text) ?? false,
             SectionKind.Pressure => _pressure?.Accepts(text) ?? false,
+            SectionKind.Near => _near?.Accepts(text) ?? false,
             _ => true,
         };
     }
@@ -87,6 +93,31 @@ public sealed class MeasureRules
 
             var mmHg = int.Parse(text, CultureInfo.InvariantCulture);
             return mmHg >= Min && mmHg <= Max;
+        }
+    }
+
+    /// <summary>Los límites de la visión próxima: la letra del pack, el rango del número y la lista de valores.</summary>
+    /// <remarks>El prefijo es el de la notación de la visión próxima (la <c>J</c> de Jaeger), y se escapa en la expresión: lo que
+    /// escribe el pack es texto, no una expresión. Solo cifras de uno o dos dígitos, como la escala que se usa.</remarks>
+    internal sealed record NearLimits(string Prefix, int Min, int Max, IReadOnlyList<string> Values)
+    {
+        private Regex Shape { get; } = new($"^{Regex.Escape(Prefix)}([0-9]{{1,2}})$", RegexOptions.CultureInvariant);
+
+        internal bool Accepts(string text)
+        {
+            if (Values.Contains(text, StringComparer.Ordinal))
+            {
+                return true;
+            }
+
+            var match = Shape.Match(text);
+            if (!match.Success)
+            {
+                return false;
+            }
+
+            var number = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            return number >= Min && number <= Max;
         }
     }
 }

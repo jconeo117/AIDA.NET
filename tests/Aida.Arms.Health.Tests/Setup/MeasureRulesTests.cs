@@ -32,6 +32,7 @@ public sealed class MeasureRulesTests
     [InlineData("Movimiento de manos")]
     [InlineData("Percepción de luz")]
     [InlineData(" No percibe luz ")]
+    [InlineData("Fija, central y mantiene")]
     public void La_agudeza_acepta(string value) => Assert.True(_rules.Accepts(SectionKind.Acuity, value));
 
     [Theory]
@@ -87,10 +88,32 @@ public sealed class MeasureRulesTests
     public void Un_texto_o_un_texto_por_ojo_siempre_se_acepta(SectionKind kind, string value) =>
         Assert.True(_rules.Accepts(kind, value));
 
+    [Theory]
+    [InlineData("J1")]
+    [InlineData("J20")]
+    [InlineData(" J5 ")]
+    public void La_vision_proxima_acepta(string value) => Assert.True(_rules.Accepts(SectionKind.Near, value));
+
+    [Theory]
+    [InlineData("J0")]
+    [InlineData("J21")]
+    [InlineData("j2")]
+    [InlineData("J")]
+    [InlineData("20/20")]
+    [InlineData("J100")]
+    [InlineData("J1x")]
+    [InlineData("xJ1")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void La_vision_proxima_rechaza(string value) => Assert.False(_rules.Accepts(SectionKind.Near, value));
+
     [Fact]
     public void Las_listas_de_valores_son_las_del_pack_en_su_orden()
     {
-        Assert.Equal(["Cuenta dedos", "Movimiento de manos", "Percepción de luz", "No percibe luz"], _rules.AcuityValues);
+        Assert.Equal(
+            ["Cuenta dedos", "Movimiento de manos", "Percepción de luz", "No percibe luz", "Fija, central y mantiene"],
+            _rules.AcuityValues);
         Assert.Equal(["Normal a la digitopresión", "Elevada a la digitopresión"], _rules.PressureValues);
+        Assert.Empty(_rules.NearValues);
     }
 }

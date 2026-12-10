@@ -16,7 +16,7 @@ namespace Aida.Arms.Health.Desk;
 /// <param name="SignedAt">Cuándo se firmó; <see langword="null"/> si es borrador.</param>
 /// <param name="ContentHash">La huella de la firma; <see langword="null"/> si es borrador.</param>
 /// <param name="Entries">Cada apartado, en el orden de la plantilla y después los retirados que tengan texto.</param>
-/// <param name="Missing">Los apartados obligatorios con algún campo vacío: lo que la pantalla avisa antes de firmar. Vacío en lo firmado.</param>
+/// <param name="Gaps">Los huecos que hay que explicar con un motivo antes de firmar, o los que no admiten motivo y hay que escribir. Vacío en lo firmado.</param>
 /// <param name="CanEdit">Si quien mira es el autor de un borrador.</param>
 /// <param name="Notes">Las notas aclaratorias, la más antigua primero; vacío en un borrador.</param>
 /// <param name="Identity">La identificación que pinta la cabecera: la copia de lo firmado, o la persona de hoy en un borrador.</param>
@@ -24,5 +24,5 @@ namespace Aida.Arms.Health.Desk;
 /// <param name="CarriedFrom">La atención de la que se trajeron algunos apartados; <see langword="null"/> si no se trajo nada.</param>
 public sealed record EncounterView(long Id, long Person, string PersonName, RecordStatus Status, string AuthorName,
     DateTimeOffset CreatedAt, DateTimeOffset? SignedAt, string? ContentHash,
-    IReadOnlyList<EncounterEntry> Entries, IReadOnlyList<EncounterSection> Missing, bool CanEdit,
+    IReadOnlyList<EncounterEntry> Entries, IReadOnlyList<EncounterGap> Gaps, bool CanEdit,
     IReadOnlyList<EncounterNote> Notes, EncounterIdentity Identity, string? SignerRegistration, long? CarriedFrom);
