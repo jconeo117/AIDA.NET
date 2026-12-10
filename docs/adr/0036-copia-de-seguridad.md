@@ -1,6 +1,6 @@
 # 0036 — La copia de seguridad: la base, la configuración y la clave del equipo, cifradas con una frase, y restaurar solo en un equipo vacío al arrancar
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; las copias automáticas, en el [0043](0043-copias-automaticas-con-frase-de-recuperacion.md)
 - **Fecha:** 2026-11-23
 - **Relacionados:** precisa el [0009](0009-datos-sellados.md), el [0030](0030-identidad-del-personal.md) y el [0034](0034-clave-del-equipo.md); [0006](0006-owner-y-autoria.md), [0017](0017-cadena-de-suministro.md), [0020](0020-servidor-en-red-local.md), [0028](0028-sqlite-como-almacen-del-servidor.md)
 
@@ -61,7 +61,8 @@
      Si la base actual ya tiene usuarios, lo preparado se aparta sin aplicarse.
   4. **El primero que entra firma `snapshot_restored`** con los datos del aviso, como en la 0.1.
 - **Sin copias automáticas** por ahora. Una copia sin nadie delante obliga a guardar la frase o a cifrar de otro modo,
-  y eso tiene su propia decisión.
+  y eso tiene su propia decisión: **la toma el [0043](0043-copias-automaticas-con-frase-de-recuperacion.md)**
+  (2026-12-10), con una frase de recuperación y el formato `AIDACOPIA3`.
 - **Sin paquetes nuevos** ([0017](0017-cadena-de-suministro.md)): `System.Formats.Tar`, `System.Text.Json`, `AesGcm` y
   `Rfc2898DeriveBytes` son de la biblioteca base.
 
