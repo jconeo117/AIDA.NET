@@ -123,9 +123,17 @@ internal sealed class HealthTool : IToolPort
             return ToolResult.Rejected("missing_registration");
         }
 
-        // Cada campo vacío de un obligatorio se firma con «No consta.», no solo el apartado entero (ADR 0040, N019 D2).
+        // Los motivos llegan por el constructor, como el texto: la huella los cubre, y los huecos no admiten un motivo vacío (ADR 0042).
+        if (RecordFields.Digest(_fields) != Text(arguments, "reasons_digest"))
+        {
+            return ToolResult.Rejected("bad_digest");
+        }
+
         var fields = new Dictionary<string, string>(_records.Open(draft.Id)!.Fields, StringComparer.Ordinal);
-        SectionFill.NotRecorded(_template, fields);
+        if (EncounterGaps.Apply(_template, fields, _fields) is { } gap)
+        {
+            return gap;
+        }
 
         // Lo firmado lleva quién era la persona y quién firmó: la huella los cubre (ADR 0041).
         CopyInto(fields, EncounterSnapshot.Of(person));
@@ -181,12 +189,12 @@ internal sealed class HealthTool : IToolPort
 
     /// <summary>Comprueba que cada agudeza y cada presión escritas se aceptan (N019, D3).</summary>
     /// <returns>El rechazo <c>bad_measure</c>, o <see langword="null"/> si todas son válidas o están vacías.</returns>
-    /// <remarks>Un campo de medida vacío no se valida: vacío es «no examinado», y eso lo dice «No consta.» al firmar.</remarks>
+    /// <remarks>Un campo de medida vacío no se valida: vacío es «no examinado», y eso lo dice el motivo al firmar.</remarks>
     private ToolResult? Measures()
     {
         foreach (var (key, value) in _fields)
         {
-            if (_template.SectionOf(key) is { Kind: SectionKind.Acuity or SectionKind.Pressure } section
+            if (_template.SectionOf(key) is { Kind: SectionKind.Acuity or SectionKind.Pressure or SectionKind.Near } section
                 && value.Trim().Length > 0
                 && !_template.Measures.Accepts(section.Kind, value))
             {
@@ -197,7 +205,7 @@ internal sealed class HealthTool : IToolPort
         return null;
     }
 
-    private bool IsMeasure(string key) => _template.SectionOf(key) is { Kind: SectionKind.Acuity or SectionKind.Pressure };
+    private bool IsMeasure(string key) => _template.SectionOf(key) is { Kind: SectionKind.Acuity or SectionKind.Pressure or SectionKind.Near };
 
     /// <summary>Comprueba que el documento existe y es de la clase de la historia.</summary>
     /// <param name="arguments">Los argumentos, con <c>record</c>.</param>

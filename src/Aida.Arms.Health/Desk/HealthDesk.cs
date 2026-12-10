@@ -204,12 +204,15 @@ public sealed class HealthDesk
     /// <param name="workstation">Desde qué puesto.</param>
     /// <param name="record">El borrador.</param>
     /// <param name="password">La contraseña de quien firma, tal como se escribió.</param>
+    /// <param name="reasons">Por cada hueco, el código del motivo que eligió quien firma; <see langword="null"/> si no eligió ninguno.</param>
     /// <returns>Cómo acabó. Sin <see cref="HealthDeclarations.SignPermission"/>, <c>forbidden</c>; con una contraseña que no
     /// es la suya, <c>bad_password</c>; tras demasiados intentos, <c>wait</c>. En esos casos no se arma la petición.</returns>
     /// <remarks>La verificación va antes de la petición, y la autorización sale de ella: la puerta no sabe de contraseñas, confía
     /// en quien arma la petición (ADR 0039). Verificar con la cuenta de la sesión, y no con cualquiera, impide firmar en el puesto
-    /// de otro con su sesión.</remarks>
-    public ToolResult Sign(UserAccount user, string workstation, long record, string password)
+    /// de otro con su sesión. Los motivos van por el constructor de la herramienta, como el texto; la puerta solo recibe su huella,
+    /// porque el código de un motivo es un dato clínico (ADR 0029, ADR 0042).</remarks>
+    public ToolResult Sign(UserAccount user, string workstation, long record, string password,
+        IReadOnlyDictionary<string, string>? reasons = null)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(password);
@@ -223,9 +226,14 @@ public sealed class HealthDesk
             return rejection;
         }
 
+        var chosen = reasons ?? new Dictionary<string, string>(StringComparer.Ordinal);
         return _gateway.Run(signer, workstation, "firmar_atencion",
-            new Dictionary<string, string>(StringComparer.Ordinal) { ["record"] = record.ToString(CultureInfo.InvariantCulture) },
-            new Dictionary<string, string>(StringComparer.Ordinal),
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["record"] = record.ToString(CultureInfo.InvariantCulture),
+                ["reasons_digest"] = RecordFields.Digest(chosen),
+            },
+            chosen,
             authorizedBy: user.Actor.Id);
     }
 

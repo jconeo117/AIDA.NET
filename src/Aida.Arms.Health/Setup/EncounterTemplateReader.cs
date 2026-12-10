@@ -11,8 +11,8 @@ namespace Aida.Arms.Health.Setup;
 /// estén en un solo sitio. Un archivo que no cuadra no arranca el brazo: un apartado mal leído se firmaría sin que nadie lo
 /// viera, y eso es peor que no arrancar.</para>
 /// <para>Las reglas que se comprueban: cada tipo es uno de los conocidos; cada apartado declara un grupo que existe; un
-/// retirado no repite el id de un apartado vigente; la agudeza y la presión tienen su bloque de medidas, con un rango
-/// coherente y valores no vacíos.</para>
+/// retirado no repite el id de un apartado vigente; la agudeza, la presión y la visión próxima tienen su bloque de medidas,
+/// con un rango coherente y valores no vacíos; los motivos de lo vacío son una lista no vacía, sin repetidos (ADR 0042).</para>
 /// </remarks>
 internal static class EncounterTemplateReader
 {
@@ -51,8 +51,15 @@ internal static class EncounterTemplateReader
                 throw Invalid(path, $"el grupo «{group}» de «{id}» no está declarado en 'groups'");
             }
 
-            found.Add(new EncounterSection(id, Required(map, "label", path, "un apartado"), Flag(map, "required", path, id, absent: null),
-                Kind(map, id, path), group, Flag(map, "carry", path, id, absent: false)));
+            var required = Flag(map, "required", path, id, absent: null);
+            var reason = Flag(map, "reason", path, id, absent: true);
+            if (!reason && !required)
+            {
+                throw Invalid(path, $"«{id}» no puede tener 'reason: false' si es opcional: no hay nada que exigir");
+            }
+
+            found.Add(new EncounterSection(id, Required(map, "label", path, "un apartado"), required,
+                Kind(map, id, path), group, Flag(map, "carry", path, id, absent: false), reason));
         }
 
         return found;
@@ -86,7 +93,35 @@ internal static class EncounterTemplateReader
         return found;
     }
 
-    /// <summary>Las medidas: el rango y los valores de la agudeza y de la presión.</summary>
+    /// <summary>Los motivos de lo vacío, en el orden del archivo.</summary>
+    /// <param name="root">El mapa raíz de <c>encounter.yaml</c>.</param>
+    /// <param name="path">La ruta, para el mensaje de error.</param>
+    /// <returns>Los motivos; nunca vacío, porque un hueco que no admite motivo se firma con uno escrito.</returns>
+    /// <exception cref="InvalidDataException">Si la lista falta o está vacía, un código se repite o no cuadra, o un texto está vacío.</exception>
+    internal static IReadOnlyList<AbsentReason> AbsentReasons(YamlMappingNode root, string path)
+    {
+        var found = new List<AbsentReason>();
+        foreach (var map in Items(root, "absent_reasons", path, required: true, "motivo"))
+        {
+            var id = Identifier(Required(map, "id", path, "un motivo"), path, "motivo");
+            if (found.Any(reason => reason.Id == id))
+            {
+                throw Invalid(path, $"el motivo «{id}» aparece dos veces");
+            }
+
+            var label = Required(map, "label", path, "un motivo");
+            if (label.Trim().Length == 0)
+            {
+                throw Invalid(path, $"el texto del motivo «{id}» está vacío");
+            }
+
+            found.Add(new AbsentReason(id, label));
+        }
+
+        return found.Count > 0 ? found : throw Invalid(path, "la lista 'absent_reasons' está vacía");
+    }
+
+    /// <summary>Las medidas: el rango y los valores de la agudeza, la presión y la visión próxima.</summary>
     /// <param name="root">El mapa raíz de <c>encounter.yaml</c>.</param>
     /// <param name="path">La ruta, para el mensaje de error.</param>
     /// <param name="sections">Los apartados vigentes; si hay agudeza o presión, su bloque es obligatorio.</param>
@@ -98,15 +133,18 @@ internal static class EncounterTemplateReader
         var block = PlatformYaml.Child(root, "measures") as YamlMappingNode;
         var acuity = block is null ? null : PlatformYaml.Child(block, "acuity") as YamlMappingNode;
         var pressure = block is null ? null : PlatformYaml.Child(block, "pressure") as YamlMappingNode;
+        var near = block is null ? null : PlatformYaml.Child(block, "near") as YamlMappingNode;
         if ((acuity is null && sections.Any(section => section.Kind == SectionKind.Acuity))
-            || (pressure is null && sections.Any(section => section.Kind == SectionKind.Pressure)))
+            || (pressure is null && sections.Any(section => section.Kind == SectionKind.Pressure))
+            || (near is null && sections.Any(section => section.Kind == SectionKind.Near)))
         {
-            throw Invalid(path, "hay apartados de agudeza o de presión y falta su bloque en 'measures'");
+            throw Invalid(path, "hay apartados de agudeza, de presión o de visión próxima y falta su bloque en 'measures'");
         }
 
         return new MeasureRules(
             acuity is null ? null : Acuity(acuity, path),
-            pressure is null ? null : Pressure(pressure, path));
+            pressure is null ? null : Pressure(pressure, path),
+            near is null ? null : Near(near, path));
     }
 
     private static MeasureRules.AcuityLimits Acuity(YamlMappingNode map, string path)
@@ -124,6 +162,20 @@ internal static class EncounterTemplateReader
         var max = Integer(map, "max", path);
         RangeOf(min, max, "presión", path);
         return new MeasureRules.PressureLimits(min, max, Values(map, "presión", path));
+    }
+
+    private static MeasureRules.NearLimits Near(YamlMappingNode map, string path)
+    {
+        var prefix = Required(map, "prefix", path, "una medida").Trim();
+        if (prefix.Length == 0)
+        {
+            throw Invalid(path, "el 'prefix' de la visión próxima está vacío");
+        }
+
+        var min = Integer(map, "min", path);
+        var max = Integer(map, "max", path);
+        RangeOf(min, max, "visión próxima", path);
+        return new MeasureRules.NearLimits(prefix, min, max, Values(map, "visión próxima", path));
     }
 
     private static void RangeOf(int min, int max, string measure, string path)
@@ -158,7 +210,8 @@ internal static class EncounterTemplateReader
         "per_eye" => SectionKind.PerEye,
         "acuity" => SectionKind.Acuity,
         "pressure" => SectionKind.Pressure,
-        var other => throw Invalid(path, $"el tipo «{other}» de «{id}» no existe (text, per_eye, acuity o pressure)"),
+        "near" => SectionKind.Near,
+        var other => throw Invalid(path, $"el tipo «{other}» de «{id}» no existe (text, per_eye, acuity, pressure o near)"),
     };
 
     /// <summary>Un indicador sí o no. Si falta, vale <paramref name="absent"/>; si no lo es, se exige.</summary>
