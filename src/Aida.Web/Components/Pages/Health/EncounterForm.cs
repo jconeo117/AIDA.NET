@@ -8,6 +8,9 @@ public sealed class EncounterForm
     /// <summary>El texto de cada apartado, por su identificador.</summary>
     public Dictionary<string, string> Fields { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>El motivo que quien firma elige para cada hueco: la clave del hueco, con el código del motivo como valor.</summary>
+    public Dictionary<string, string> Reasons { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>La contraseña de quien firma; solo tiene sentido en el paso <c>sign</c>.</summary>
     public string? Password { get; set; }
 

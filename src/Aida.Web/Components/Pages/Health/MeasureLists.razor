@@ -1,0 +1,21 @@
+@using Aida.Arms.Health.Setup
+@inject EncounterTemplate Template
+
+<datalist id="acuity-values">
+    @foreach (var value in Template.Measures.AcuityValues)
+    {
+        <option value="@value" />
+    }
+</datalist>
+<datalist id="pressure-values">
+    @foreach (var value in Template.Measures.PressureValues)
+    {
+        <option value="@value" />
+    }
+</datalist>
+<datalist id="near-values">
+    @foreach (var value in Template.Measures.NearValues)
+    {
+        <option value="@value" />
+    }
+</datalist>
