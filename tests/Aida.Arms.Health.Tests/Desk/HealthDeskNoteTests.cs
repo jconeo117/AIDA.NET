@@ -54,7 +54,17 @@ public sealed class HealthDeskNoteTests : IDisposable
     private long CreateAndSignByP1()
     {
         var recordId = long.Parse(_desk.Create(_p1, "ws1", _personId, null).Data["record"]);
-        _desk.Sign(_p1, "ws1", recordId, "contrasena1");
+        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", recordId, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["motivo_consulta"] = "Control",
+            ["agudeza_sin_correccion-right"] = "20/20",
+            ["agudeza_sin_correccion-left"] = "20/20",
+            ["diagnostico"] = "Ojo sano",
+            ["conducta"] = "Control anual",
+        }).Status);
+        var reasons = _desk.Open(_p1, "ws1", recordId)!.Gaps
+            .ToDictionary(gap => gap.Key, _ => "no_aplica", StringComparer.Ordinal);
+        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordId, "contrasena1", reasons).Status);
         return recordId;
     }
 

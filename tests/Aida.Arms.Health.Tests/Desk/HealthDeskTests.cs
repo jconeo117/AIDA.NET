@@ -76,6 +76,47 @@ public sealed class HealthDeskTests : IDisposable
     private static string Value(EncounterView view, string key) =>
         view.Entries.SelectMany(entry => entry.Values).First(pair => pair.Key == key).Value;
 
+    private static Dictionary<string, string> CoreFields(params (string Key, string Value)[] extra)
+    {
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["motivo_consulta"] = "Control",
+            ["agudeza_sin_correccion-right"] = "20/20",
+            ["agudeza_sin_correccion-left"] = "20/20",
+            ["diagnostico"] = "Ojo sano",
+            ["conducta"] = "Control anual",
+        };
+        foreach (var (key, value) in extra)
+        {
+            fields[key] = value;
+        }
+
+        return fields;
+    }
+
+    private Dictionary<string, string> ReasonsFor(UserAccount user, long recordId, string defaultCode = "no_aplica",
+        params (string Key, string Code)[] overrides)
+    {
+        var view = _desk.Open(user, "ws1", recordId)!;
+        var map = view.Gaps
+            .Where(gap => gap.ReasonAllowed)
+            .ToDictionary(gap => gap.Key, _ => defaultCode, StringComparer.Ordinal);
+        foreach (var (key, code) in overrides)
+        {
+            map[key] = code;
+        }
+
+        return map;
+    }
+
+    private ToolResult SaveCoreAndSign(UserAccount user, string workstation, long recordId, string password,
+        params (string Key, string Value)[] extraFields)
+    {
+        Assert.Equal(ToolStatus.Done, _desk.Save(user, workstation, recordId, CoreFields(extraFields)).Status);
+        var reasons = ReasonsFor(user, recordId);
+        return _desk.Sign(user, workstation, recordId, password, reasons);
+    }
+
     [Fact]
     public void P1_crea_guarda_y_firma_con_su_contrasena()
     {
@@ -83,20 +124,21 @@ public sealed class HealthDeskTests : IDisposable
         Assert.Equal(ToolStatus.Done, cRes.Status);
         var recordId = long.Parse(cRes.Data["record"]);
 
-        var sRes = _desk.Save(_p1, "ws1", recordId, new Dictionary<string, string> { ["motivo_consulta"] = "Fiebre alta" });
+        var sRes = _desk.Save(_p1, "ws1", recordId, CoreFields(("motivo_consulta", "Fiebre alta")));
         Assert.Equal(ToolStatus.Done, sRes.Status);
 
-        var signRes = _desk.Sign(_p1, "ws1", recordId, "contrasena1");
+        var reasons = ReasonsFor(_p1, recordId, "no_aplica", ("enfermedad_actual", "no_realizado"));
+        var signRes = _desk.Sign(_p1, "ws1", recordId, "contrasena1", reasons);
         Assert.Equal(ToolStatus.Done, signRes.Status);
 
         var view = _desk.Open(_p1, "ws1", recordId);
         Assert.NotNull(view);
         Assert.Equal(RecordStatus.Signed, view.Status);
         Assert.NotNull(view.ContentHash);
-        Assert.Empty(view.Missing);
+        Assert.Empty(view.Gaps);
         Assert.False(view.CanEdit);
         Assert.Equal("Fiebre alta", Value(view, "motivo_consulta"));
-        Assert.Equal("No consta.", Value(view, "enfermedad_actual"));
+        Assert.Equal("No se realizó (criterio clínico)", Value(view, "enfermedad_actual"));
     }
 
     [Fact]
@@ -203,7 +245,7 @@ public sealed class HealthDeskTests : IDisposable
     public void Firmar_emite_requested_authorized_y_completed()
     {
         var recordId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        _desk.Sign(_p1, "ws1", recordId, "contrasena1");
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", recordId, "contrasena1").Status);
 
         var events = _desk.EventLines().ToList();
         var signReqIndex = events.FindLastIndex(e => e.Contains("action_requested") && e.Contains("firmar_atencion"));
@@ -211,6 +253,9 @@ public sealed class HealthDeskTests : IDisposable
         var compIndex = events.FindLastIndex(e => e.Contains("action_completed") && e.Contains("firmar_atencion"));
 
         Assert.True(signReqIndex >= 0 && authIndex > signReqIndex && compIndex > authIndex);
+        Assert.Contains("reasons_digest", events[signReqIndex]);
+        Assert.DoesNotContain("no_aplica", events[signReqIndex]);
+        Assert.DoesNotContain("enfermedad_actual", events[signReqIndex]);
     }
 
     [Fact]
@@ -240,7 +285,7 @@ public sealed class HealthDeskTests : IDisposable
 
         // Tampoco gasta intento ni emite hechos al intentar añadir nota
         var signedId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", signedId, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", signedId, "contrasena1").Status);
         var eventsBeforeNote = _desk.EventLines().Count;
 
         var noteRes = _desk.AddNote(sinReg, "ws1", signedId, "Aclaración", "Motivo", "contrasena_equivocada");
@@ -259,7 +304,7 @@ public sealed class HealthDeskTests : IDisposable
         _users.SetRegistration(_admin.Id, "127.0.0.1", oldSession.Id, "RM-NUEVO-44");
         var recordId = long.Parse(_desk.Create(oldSession, "ws1", _personComplete, null).Data["record"]);
 
-        var signRes = _desk.Sign(oldSession, "ws1", recordId, "contrasena4");
+        var signRes = SaveCoreAndSign(oldSession, "ws1", recordId, "contrasena4");
         Assert.Equal(ToolStatus.Done, signRes.Status);
 
         var view = _desk.Open(oldSession, "ws1", recordId);
@@ -271,7 +316,7 @@ public sealed class HealthDeskTests : IDisposable
     public void Tras_firmar_cambiar_direccion_y_registro_conserva_lo_firmado_y_actualiza_borrador_nuevo()
     {
         var signedId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", signedId, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", signedId, "contrasena1").Status);
 
         using (var conn = _db.Database.Open())
         using (var tx = conn.BeginTransaction())
@@ -326,38 +371,31 @@ public sealed class HealthDeskTests : IDisposable
     }
 
     [Fact]
-    public void Firmado_con_observaciones_vacio_omite_el_apartado_y_conserva_obligatorios_con_No_consta()
+    public void Firmado_con_observaciones_vacio_omite_el_apartado_y_conserva_obligatorios_con_su_motivo()
     {
         var recordId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", recordId, new Dictionary<string, string>
-        {
-            ["motivo_consulta"] = "Control",
-            ["observaciones"] = "   ",
-        }).Status);
+        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", recordId, CoreFields(("observaciones", "   "))).Status);
 
         var draftView = _desk.Open(_p1, "ws1", recordId);
         Assert.NotNull(draftView);
         Assert.Contains(draftView.Entries, e => e.Section.Id == "observaciones");
 
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordId, "contrasena1").Status);
+        var reasons = ReasonsFor(_p1, recordId, "no_aplica", ("enfermedad_actual", "no_realizado"));
+        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordId, "contrasena1", reasons).Status);
 
         var signedView = _desk.Open(_p1, "ws1", recordId);
         Assert.NotNull(signedView);
         Assert.DoesNotContain(signedView.Entries, e => e.Section.Id == "observaciones");
         Assert.Equal("Control", Value(signedView, "motivo_consulta"));
-        Assert.Equal("No consta.", Value(signedView, "enfermedad_actual"));
-        Assert.Equal("No consta.", Value(signedView, "antecedentes_personales"));
-        Assert.Equal("No consta.", Value(signedView, "biomicroscopia-right"));
-        Assert.Equal("No consta.", Value(signedView, "diagnostico"));
-        Assert.Equal("No consta.", Value(signedView, "conducta"));
+        Assert.Equal("No se realizó (criterio clínico)", Value(signedView, "enfermedad_actual"));
+        Assert.Equal("No aplica", Value(signedView, "antecedentes_personales"));
+        Assert.Equal("No aplica", Value(signedView, "biomicroscopia-right"));
+        Assert.Equal("Ojo sano", Value(signedView, "diagnostico"));
+        Assert.Equal("Control anual", Value(signedView, "conducta"));
 
         // Si observaciones sí tiene texto, aparece en lo firmado
         var recordWithObs = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", recordWithObs, new Dictionary<string, string>
-        {
-            ["observaciones"] = "Revisar en un mes",
-        }).Status);
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordWithObs, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", recordWithObs, "contrasena1", ("observaciones", "Revisar en un mes")).Status);
         var signedWithObs = _desk.Open(_p1, "ws1", recordWithObs);
         Assert.NotNull(signedWithObs);
         Assert.Equal("Revisar en un mes", Value(signedWithObs, "observaciones"));
@@ -367,7 +405,7 @@ public sealed class HealthDeskTests : IDisposable
     public void La_nota_de_p2_lleva_su_registro_en_AuthorRegistration()
     {
         var recordId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", recordId, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", recordId, "contrasena1").Status);
 
         var noteRes = _desk.AddNote(_p2, "ws2", recordId, "Se corrige dosis", "Fe de erratas", "contrasena2");
         Assert.Equal(ToolStatus.Done, noteRes.Status);
@@ -386,11 +424,7 @@ public sealed class HealthDeskTests : IDisposable
         // 1. El profesional crea y firma una atención con antecedentes (carry=true)
         const string secreto = "Glaucoma cronico confidencial";
         var signedId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", signedId, new Dictionary<string, string>
-        {
-            ["antecedentes_personales"] = secreto,
-        }).Status);
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", signedId, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", signedId, "contrasena1", ("antecedentes_personales", secreto)).Status);
 
         // 2. Rol de test con health.record pero SIN health.read (N019, D4 / M5)
         var rolesPath = Path.Combine(_db.DirectoryPath, "roles-sin-read.yaml");
@@ -429,11 +463,7 @@ public sealed class HealthDeskTests : IDisposable
     {
         const string antecedentePrivado = "AntecedentePrivadoCarry777";
         var signedId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
-        Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", signedId, new Dictionary<string, string>
-        {
-            ["antecedentes_personales"] = antecedentePrivado,
-        }).Status);
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", signedId, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", signedId, "contrasena1", ("antecedentes_personales", antecedentePrivado)).Status);
 
         _time.Advance(TimeSpan.FromDays(7));
         var created = _desk.Create(_p1, "ws1", _personComplete, "agenda:10");
@@ -473,7 +503,7 @@ public sealed class HealthDeskTests : IDisposable
         Assert.Equal(signedId, draftView.CarriedFrom);
         Assert.Equal(antecedentePrivado, Value(draftView, "antecedentes_personales"));
 
-        Assert.Equal(ToolStatus.Done, _desk.Sign(_p1, "ws1", draftId, "contrasena1").Status);
+        Assert.Equal(ToolStatus.Done, SaveCoreAndSign(_p1, "ws1", draftId, "contrasena1").Status);
         var signedView = _desk.Open(_p1, "ws1", draftId);
         Assert.NotNull(signedView);
         Assert.Equal(signedId, signedView.CarriedFrom);
@@ -526,28 +556,28 @@ public sealed class HealthDeskTests : IDisposable
     }
 
     [Fact]
-    public void Borrador_con_agudeza_a_medias_la_incluye_en_Missing_hasta_completar_los_cuatro_campos()
+    public void Borrador_con_agudeza_a_medias_la_incluye_en_Gaps_hasta_completar_ambos_ojos()
     {
         var draftId = long.Parse(_desk.Create(_p1, "ws1", _personComplete, null).Data["record"]);
 
         Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", draftId, new Dictionary<string, string>
         {
-            ["agudeza_visual-right-uncorrected"] = "20/20",
-            ["agudeza_visual-right-corrected"] = "20/20",
-            ["agudeza_visual-left-uncorrected"] = "20/25",
+            ["agudeza_sin_correccion-right"] = "20/20",
         }).Status);
 
         var partialView = _desk.Open(_p1, "ws1", draftId);
         Assert.NotNull(partialView);
-        Assert.Contains(partialView.Missing, section => section.Id == "agudeza_visual");
+        var gap = Assert.Single(partialView.Gaps, item => item.Section.Id == "agudeza_sin_correccion");
+        Assert.Equal("agudeza_sin_correccion-left", gap.Key);
+        Assert.False(gap.ReasonAllowed);
 
         Assert.Equal(ToolStatus.Done, _desk.Save(_p1, "ws1", draftId, new Dictionary<string, string>
         {
-            ["agudeza_visual-left-corrected"] = "20/20",
+            ["agudeza_sin_correccion-left"] = "20/25",
         }).Status);
 
         var fullAcuityView = _desk.Open(_p1, "ws1", draftId);
         Assert.NotNull(fullAcuityView);
-        Assert.DoesNotContain(fullAcuityView.Missing, section => section.Id == "agudeza_visual");
+        Assert.DoesNotContain(fullAcuityView.Gaps, item => item.Section.Id == "agudeza_sin_correccion");
     }
 }
