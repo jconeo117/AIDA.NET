@@ -54,9 +54,26 @@ public sealed partial record AuditKind
     /// <remarks>Queda sin el número: la auditoría dice quién cambió a quién, no el dato. El dato vive en la cuenta.</remarks>
     public static AuditKind UserRegistrationChanged { get; } = new("user_registration_changed");
 
-    /// <summary>Las clases de la plataforma: las de N007, las de la copia de seguridad (N011), las de los documentos (N016) y, al final, el registro profesional (N018).</summary>
+    /// <summary>Se cambió la carpeta, la hora o cuántas copias guarda la copia automática.</summary>
+    /// <remarks>Lleva la carpeta y los números, nunca la frase ni la clave: la auditoría es la prueba de quién cambió la copia (ADR 0043).</remarks>
+    public static AuditKind AutoSnapshotConfigured { get; } = new("auto_snapshot_configured");
+
+    /// <summary>Se generó una frase de recuperación nueva para las copias automáticas.</summary>
+    /// <remarks>Sin datos: la frase, la sal y la clave nunca salen a la auditoría.</remarks>
+    public static AuditKind AutoSnapshotPhraseSet { get; } = new("auto_snapshot_phrase_set");
+
+    /// <summary>Se hizo y se verificó una copia automática, o una copia manual desde el panel.</summary>
+    /// <remarks>Lleva el archivo, su tamaño y el disparo (programado o manual), para que la constancia diga qué pasó.</remarks>
+    public static AuditKind AutoSnapshotCreated { get; } = new("auto_snapshot_created");
+
+    /// <summary>Falló un intento de copia automática, con su motivo.</summary>
+    /// <remarks>No se reparte ninguna copia vieja tras un fallo: la auditoría dice por qué no hay copia nueva.</remarks>
+    public static AuditKind AutoSnapshotFailed { get; } = new("auto_snapshot_failed");
+
+    /// <summary>Las clases de la plataforma: las de N007, las de la copia de seguridad (N011), las de los documentos (N016), el registro profesional (N018) y las copias automáticas (N021).</summary>
     public static IReadOnlyList<AuditKind> Platform { get; } =
-        [SessionOpened, SessionClosed, Locked, Unlocked, UserCreated, UserDisabled, PasswordReset, SnapshotCreated, SnapshotRestored, RecordsListed, RecordViewed, UserRegistrationChanged];
+        [SessionOpened, SessionClosed, Locked, Unlocked, UserCreated, UserDisabled, PasswordReset, SnapshotCreated, SnapshotRestored, RecordsListed, RecordViewed, UserRegistrationChanged,
+            AutoSnapshotConfigured, AutoSnapshotPhraseSet, AutoSnapshotCreated, AutoSnapshotFailed];
 
     /// <summary>El nombre que se escribe en el campo <c>kind</c> de la línea.</summary>
     public string Name { get; }

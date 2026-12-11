@@ -8,7 +8,7 @@ namespace Aida.Platform.Storage;
 /// mal leído es peor que no leerlo (<c>persistence.py:33-35</c> de la 0.1 lo dice del guardado).</remarks>
 internal static class Schema
 {
-    internal const int Version = 6;
+    internal const int Version = 7;
 
     private const string _version1 = """
         CREATE TABLE users (
@@ -100,7 +100,33 @@ internal static class Schema
         ALTER TABLE users ADD COLUMN professional_registration TEXT;
         """;
 
-    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5, _version6];
+    private const string _version7 = """
+        CREATE TABLE auto_snapshot (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            folder TEXT NOT NULL,
+            hour INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23),
+            minute INTEGER NOT NULL CHECK (minute BETWEEN 0 AND 59),
+            keep INTEGER NOT NULL CHECK (keep BETWEEN 7 AND 30),
+            install_salt BLOB,
+            iterations INTEGER,
+            phrase_set_at TEXT,
+            CHECK ((install_salt IS NULL) = (iterations IS NULL) AND (iterations IS NULL) = (phrase_set_at IS NULL))
+        ) STRICT;
+        CREATE TABLE auto_snapshot_runs (
+            id INTEGER PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            finished_at TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'failed')),
+            file TEXT,
+            bytes INTEGER,
+            reason TEXT,
+            trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'manual')),
+            actor TEXT NOT NULL
+        ) STRICT;
+        CREATE INDEX auto_snapshot_runs_started ON auto_snapshot_runs(started_at);
+        """;
+
+    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5, _version6, _version7];
 
     internal static void Apply(SqliteConnection connection)
     {
