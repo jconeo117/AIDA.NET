@@ -6,9 +6,9 @@ namespace Aida.Platform.Tests.Audit;
 public sealed class AuditKindTests
 {
     [Fact]
-    public void Las_doce_de_la_plataforma_con_su_nombre()
+    public void Las_dieciseis_de_la_plataforma_con_su_nombre()
     {
-        Assert.Equal(12, AuditKind.Platform.Count);
+        Assert.Equal(16, AuditKind.Platform.Count);
         Assert.Equal("session_opened", AuditKind.SessionOpened.Name);
         Assert.Equal("session_closed", AuditKind.SessionClosed.Name);
         Assert.Equal("locked", AuditKind.Locked.Name);
@@ -21,6 +21,10 @@ public sealed class AuditKindTests
         Assert.Equal("records_listed", AuditKind.RecordsListed.Name);
         Assert.Equal("record_viewed", AuditKind.RecordViewed.Name);
         Assert.Equal("user_registration_changed", AuditKind.UserRegistrationChanged.Name);
+        Assert.Equal("auto_snapshot_configured", AuditKind.AutoSnapshotConfigured.Name);
+        Assert.Equal("auto_snapshot_phrase_set", AuditKind.AutoSnapshotPhraseSet.Name);
+        Assert.Equal("auto_snapshot_created", AuditKind.AutoSnapshotCreated.Name);
+        Assert.Equal("auto_snapshot_failed", AuditKind.AutoSnapshotFailed.Name);
 
         Assert.Contains(AuditKind.SessionOpened, AuditKind.Platform);
         Assert.Contains(AuditKind.SessionClosed, AuditKind.Platform);
@@ -34,7 +38,11 @@ public sealed class AuditKindTests
         Assert.Contains(AuditKind.RecordsListed, AuditKind.Platform);
         Assert.Contains(AuditKind.RecordViewed, AuditKind.Platform);
         Assert.Contains(AuditKind.UserRegistrationChanged, AuditKind.Platform);
-        Assert.Equal(AuditKind.UserRegistrationChanged, AuditKind.Platform[^1]);
+        Assert.Contains(AuditKind.AutoSnapshotConfigured, AuditKind.Platform);
+        Assert.Contains(AuditKind.AutoSnapshotPhraseSet, AuditKind.Platform);
+        Assert.Contains(AuditKind.AutoSnapshotCreated, AuditKind.Platform);
+        Assert.Contains(AuditKind.AutoSnapshotFailed, AuditKind.Platform);
+        Assert.Equal(AuditKind.AutoSnapshotFailed, AuditKind.Platform[^1]);
     }
 
     [Theory]
