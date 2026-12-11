@@ -53,13 +53,14 @@ cumpliendo**.
 | [0033](0033-packs-de-los-brazos.md) | Los brazos leen su pack con el lector de nodos de la plataforma (`PlatformYaml` público) | Aceptado |
 | [0034](0034-clave-del-equipo.md) | La clave del equipo: DPAPI en Windows, archivo sin proteger solo en desarrollo, claves derivadas con HKDF | Aceptado; precisado por [0036](0036-copia-de-seguridad.md) |
 | [0035](0035-lo-que-declara-un-brazo.md) | Lo que declara un brazo: permisos, clases de hecho y acciones con su reversibilidad; el techo lo fija la composición | Aceptado; precisado por [0037](0037-asistente-sin-llm.md) y [0039](0039-autorizar-lo-irreversible.md) |
-| [0036](0036-copia-de-seguridad.md) | La copia de seguridad: la base, la configuración y la clave del equipo, cifradas con una frase; restaurar solo en un equipo vacío, al arrancar | Aceptado |
+| [0036](0036-copia-de-seguridad.md) | La copia de seguridad: la base, la configuración y la clave del equipo, cifradas con una frase; restaurar solo en un equipo vacío, al arrancar | Aceptado; precisado por [0043](0043-copias-automaticas-con-frase-de-recuperacion.md) |
 | [0037](0037-asistente-sin-llm.md) | El asistente del operador sin LLM: quien entiende propone en el formulario y nunca ejecuta; intenciones y palabras del tiempo en packs | Aceptado |
 | [0038](0038-la-persona-en-la-plataforma.md) | La persona vive en la plataforma, con su documento único y el teléfono compartible; un brazo la usa por su API; un paso de esquema puede ser código | Aceptado; precisado por [0040](0040-el-documento-firmado.md) y [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md) |
 | [0039](0039-autorizar-lo-irreversible.md) | Una acción irreversible pasa la puerta solo con la autorización de una persona que la confirma en ese momento (su contraseña) | Aceptado |
 | [0040](0040-el-documento-firmado.md) | El documento firmado vive en la plataforma: borrador del autor, firma con huella, inalterable en la base y con registro de cada acceso | Aceptado; precisado por [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md); el «No consta.» automático, sustituido por [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md) |
 | [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md) | Lo firmado lleva quién era la persona y quién firmó: la identificación y el registro profesional se copian al firmar | Aceptado; precisado por [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md) |
 | [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md) | Lo vacío lleva el motivo del profesional: AIDA no escribe «No consta.» por su cuenta | Aceptado |
+| [0043](0043-copias-automaticas-con-frase-de-recuperacion.md) | Las copias automáticas: una frase de recuperación que AIDA genera, una clave por archivo y la copia comprobada | Aceptado |
 
 ## Plantilla
 

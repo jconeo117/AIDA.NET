@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace Aida.Platform.Snapshots;
 
-/// <summary>Cifra la copia por trozos mientras se escribe.</summary>
+/// <summary>Cifra la copia por trozos mientras se escribe, en AIDACOPIA2 (con la frase) o en AIDACOPIA3 (con la clave de la copia).</summary>
 /// <remarks>
 /// <para>Un trozo lleno no se emite hasta que llega el byte siguiente: así el último trozo siempre existe, y es el único
 /// que lleva la marca de fin. Si el último se emitiera al llenarse, un archivo cortado justo en un límite de trozo
@@ -14,7 +14,7 @@ internal sealed class ChunkEncryptingStream : Stream
 {
     private readonly Stream _output;
     private readonly long _maxBytes;
-    private readonly byte[] _header = new byte[SnapshotFormat.HeaderLength];
+    private readonly byte[] _header;
     private readonly byte[] _buffer = new byte[SnapshotFormat.ChunkSize];
     private readonly AesGcm _aes;
     private int _filled;
@@ -22,7 +22,7 @@ internal sealed class ChunkEncryptingStream : Stream
     private long _total;
     private bool _disposed;
 
-    /// <summary>Crea el cifrador y escribe la cabecera.</summary>
+    /// <summary>Crea el cifrador de AIDACOPIA2 y escribe la cabecera.</summary>
     /// <param name="output">Adónde se escribe. No se cierra.</param>
     /// <param name="passphrase">La frase, con la que se deriva la clave.</param>
     /// <param name="maxBytes">El tope de contenido en claro.</param>
@@ -34,21 +34,40 @@ internal sealed class ChunkEncryptingStream : Stream
         _output = output;
         _maxBytes = maxBytes;
         var salt = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
-        SnapshotFormat.Magic.CopyTo(_header);
-        salt.CopyTo(_header.AsSpan(SnapshotFormat.Magic.Length));
-        BinaryPrimitives.WriteUInt32BigEndian(
-            _header.AsSpan(SnapshotFormat.Magic.Length + SnapshotFormat.SaltLength),
-            (uint)SnapshotFormat.Iterations);
-        var key = SnapshotFormat.DeriveKey(passphrase, salt, SnapshotFormat.Iterations);
-        try
+        _header = SnapshotFormat.LegacyHeader(salt, SnapshotFormat.Iterations);
+        _aes = ChunkKeys.Passphrase(passphrase, salt, SnapshotFormat.Iterations);
+        _output.Write(_header);
+    }
+
+    /// <summary>Crea el cifrador de AIDACOPIA3 y escribe la cabecera.</summary>
+    /// <param name="output">Adónde se escribe. No se cierra.</param>
+    /// <param name="snapshotKey">La clave de la copia, de la que sale la de este archivo. Quien llama la borra.</param>
+    /// <param name="installSalt">La sal de la instalación, que la cabecera guarda para poder rehacer la clave de la copia.</param>
+    /// <param name="iterations">Las iteraciones con las que se hizo la clave de la copia.</param>
+    /// <param name="maxBytes">El tope de contenido en claro.</param>
+    /// <exception cref="ArgumentException">Si la sal no mide 16 bytes o las iteraciones están fuera de su rango: una copia así no
+    /// se podría abrir después, y es mejor fallar antes de escribir nada.</exception>
+    /// <remarks>Cada archivo saca su clave con una sal nueva, así que dos copias con la misma clave de copia no comparten clave de
+    /// archivo: el nonce de los trozos empieza en cero en cada una, y con una clave por archivo no se repite ninguna pareja.</remarks>
+    internal ChunkEncryptingStream(Stream output, ReadOnlySpan<byte> snapshotKey, ReadOnlySpan<byte> installSalt, int iterations,
+        long maxBytes = SnapshotFormat.MaxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (installSalt.Length != SnapshotFormat.SaltLength)
         {
-            _aes = new AesGcm(key, SnapshotFormat.TagLength);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
+            throw new ArgumentException("la sal de la instalación mide 16 bytes", nameof(installSalt));
         }
 
+        if (iterations < SnapshotFormat.Iterations || iterations > SnapshotFormat.MaxIterations)
+        {
+            throw new ArgumentOutOfRangeException(nameof(iterations), iterations, "las iteraciones están fuera de su rango");
+        }
+
+        _output = output;
+        _maxBytes = maxBytes;
+        var fileSalt = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+        _header = SnapshotFormat.RecoverableHeader(installSalt, iterations, fileSalt);
+        _aes = ChunkKeys.FromSnapshotKey(snapshotKey, fileSalt);
         _output.Write(_header);
     }
 

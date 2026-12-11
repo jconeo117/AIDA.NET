@@ -50,6 +50,10 @@ public sealed class AuditLogTests
             [AuditKind.RecordsListed] = "records_listed",
             [AuditKind.RecordViewed] = "record_viewed",
             [AuditKind.UserRegistrationChanged] = "user_registration_changed",
+            [AuditKind.AutoSnapshotConfigured] = "auto_snapshot_configured",
+            [AuditKind.AutoSnapshotPhraseSet] = "auto_snapshot_phrase_set",
+            [AuditKind.AutoSnapshotCreated] = "auto_snapshot_created",
+            [AuditKind.AutoSnapshotFailed] = "auto_snapshot_failed",
         };
 
         using var db = new TestDatabase();

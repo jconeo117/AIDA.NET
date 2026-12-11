@@ -1,0 +1,42 @@
+@using Aida.Platform.Roles
+@using Aida.Platform.Snapshots
+@using Aida.Platform.Wording
+@inject AutoSnapshotStore Store
+@inject Func<AutoSnapshotRunner> RunnerOf
+@inject RoleCatalog Roles
+@inject ShellWording Text
+
+@if (Message() is { } message)
+{
+    <p role="alert">@message <a href="/ajustes">@Text["auto_snapshot_banner_link"]</a></p>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext? Http { get; set; }
+
+    /// <summary>El aviso que toca, o ninguno: solo para quien puede hacer copias, y solo si la copia automática no está al día.</summary>
+    /// <remarks>Se mira en cada página de quien puede hacer copias, y no solo en Ajustes: una copia atrasada es algo que hay que ver
+    /// antes de que la clínica se entere por la pérdida. Sin frase no se toca la clave del equipo: el aviso sale de la base, y así
+    /// una página sin copias configuradas no depende del protector de la clave.</remarks>
+    private string? Message()
+    {
+        if (Http is null || SessionGate.CurrentUser(Http) is not { } user || !Roles.Allows(user.RoleId, PlatformPermission.CreateSnapshot))
+        {
+            return null;
+        }
+
+        if (Store.Settings() is not { HasPhrase: true })
+        {
+            return Text["auto_snapshot_no_phrase"];
+        }
+
+        var status = RunnerOf().Status();
+        if (!status.KeyAvailable)
+        {
+            return Text["auto_snapshot_key_missing"];
+        }
+
+        return status.Stale ? Text["auto_snapshot_stale"] : null;
+    }
+}
