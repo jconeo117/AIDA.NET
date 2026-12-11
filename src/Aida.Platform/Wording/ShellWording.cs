@@ -32,6 +32,18 @@ public sealed class ShellWording
         "snapshot_restore_text", "snapshot_file", "snapshot_restore_pass", "snapshot_restore", "snapshot_restored",
         "snapshot_nofile", "snapshot_error_weak", "snapshot_error_mismatch", "snapshot_error_too_large",
         "snapshot_error_bad_file", "snapshot_error_bad_passphrase", "snapshot_error_unsafe_path", "snapshot_error_too_new",
+
+        "auto_snapshot_title", "auto_snapshot_text", "auto_snapshot_folder", "auto_snapshot_time",
+        "auto_snapshot_keep", "auto_snapshot_save", "auto_snapshot_same_drive", "auto_snapshot_phrase_title",
+        "auto_snapshot_phrase_text", "auto_snapshot_phrase_button", "auto_snapshot_now", "auto_snapshot_csv",
+        "auto_snapshot_csv_header", "auto_snapshot_last_ok", "auto_snapshot_last_failed", "auto_snapshot_never",
+        "auto_snapshot_stale", "auto_snapshot_no_phrase", "auto_snapshot_key_missing", "auto_snapshot_banner_link",
+        "auto_snapshot_saved", "auto_snapshot_error_not_configured", "auto_snapshot_error_not_absolute",
+        "auto_snapshot_error_folder_missing", "auto_snapshot_error_keep_out_of_range",
+        "auto_snapshot_error_time_out_of_range", "auto_snapshot_error_no_phrase", "auto_snapshot_error_key_missing",
+        "auto_snapshot_error_write_failed", "auto_snapshot_error_verify_failed", "auto_snapshot_error_too_large",
+        "auto_snapshot_error_bad_password", "kit_title", "kit_generated", "kit_steps", "kit_custody",
+        "kit_signature", "kit_date", "kit_footer", "kit_print",
     ];
 
     private readonly FrozenDictionary<string, string> _texts;

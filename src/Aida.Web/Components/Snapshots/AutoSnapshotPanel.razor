@@ -1,0 +1,107 @@
+@using System.Globalization
+@using Aida.Platform.Paths
+@using Aida.Platform.Snapshots
+@using Aida.Platform.Wording
+@inject AutoSnapshotStore Store
+@inject Func<AutoSnapshotRunner> RunnerOf
+@inject ShellWording Text
+@inject ServerPaths Paths
+
+<section>
+    <h2>@Text["auto_snapshot_title"]</h2>
+    <p>@Text["auto_snapshot_text"]</p>
+    @if (AutoSnapshotMessages.For(Text, Message) is { } message)
+    {
+        <p role="status">@message</p>
+    }
+    @foreach (var line in StatusLines())
+    {
+        <p role="status">@line</p>
+    }
+    @if (_status.Settings is { } settings && SnapshotVolume.Same(settings.Folder, Paths.DataDirectory))
+    {
+        <p role="alert">@Text["auto_snapshot_same_drive"]</p>
+    }
+
+    <form method="post" action="/ajustes/copias/lugar">
+        <AntiforgeryToken />
+        <label>@Text["auto_snapshot_folder"] <input type="text" name="folder" value="@_status.Settings?.Folder" required /></label>
+        <label>@Text["auto_snapshot_time"] <input type="time" name="time" value="@Clock(_status.Settings)" required /></label>
+        <label>@Text["auto_snapshot_keep"] <input type="number" name="keep" min="7" max="30" value="@(_status.Settings?.Keep ?? DefaultKeep)" required /></label>
+        <button type="submit">@Text["auto_snapshot_save"]</button>
+    </form>
+
+    <h3>@Text["auto_snapshot_phrase_title"]</h3>
+    <p>@Text["auto_snapshot_phrase_text"]</p>
+    <form method="post" action="/ajustes/copias/frase">
+        <AntiforgeryToken />
+        <label><input type="password" name="password" autocomplete="current-password" required /></label>
+        <button type="submit">@Text["auto_snapshot_phrase_button"]</button>
+    </form>
+
+    <form method="post" action="/ajustes/copias/ahora">
+        <AntiforgeryToken />
+        <button type="submit">@Text["auto_snapshot_now"]</button>
+    </form>
+    <p><a href="/ajustes/copias/constancia.csv">@Text["auto_snapshot_csv"]</a></p>
+</section>
+
+@code {
+    /// <summary>Cuántas copias se guardan si todavía no se eligió: el valor por defecto de la clínica.</summary>
+    private const int DefaultKeep = 14;
+
+    private AutoSnapshotStatus _status = null!;
+
+    /// <summary>El resultado del último intento, si la página vuelve de una acción: el código de la URL.</summary>
+    [Parameter]
+    public string? Message { get; set; }
+
+    /// <summary>Lee el estado una vez por pintado; el panel no cambia nada por sí mismo.</summary>
+    /// <remarks>Sin frase no se toca la clave del equipo: el estado sale de la configuración, y así el panel carga aunque el
+    /// protector de la clave no esté disponible en este equipo.</remarks>
+    protected override void OnInitialized()
+    {
+        var settings = Store.Settings();
+        _status = settings is { HasPhrase: true }
+            ? RunnerOf().Status()
+            : new AutoSnapshotStatus(settings, KeyAvailable: false, LastSucceeded: null, LastFailed: null, Stale: false);
+    }
+
+    private IEnumerable<string> StatusLines()
+    {
+        if (_status.Settings is not { HasPhrase: true })
+        {
+            yield return Text["auto_snapshot_no_phrase"];
+            yield break;
+        }
+
+        if (!_status.KeyAvailable)
+        {
+            yield return Text["auto_snapshot_key_missing"];
+        }
+
+        if (_status.LastSucceeded is { } good)
+        {
+            yield return string.Format(CultureInfo.CurrentCulture, Text["auto_snapshot_last_ok"], Stamp(good.FinishedAt));
+        }
+        else
+        {
+            yield return Text["auto_snapshot_never"];
+        }
+
+        if (_status.LastFailed is { } bad)
+        {
+            yield return string.Format(CultureInfo.CurrentCulture, Text["auto_snapshot_last_failed"], Stamp(bad.FinishedAt), Text[$"auto_snapshot_error_{bad.Reason}"]);
+        }
+
+        if (_status.Stale)
+        {
+            yield return Text["auto_snapshot_stale"];
+        }
+    }
+
+    private static string Clock(AutoSnapshotSettings? settings) =>
+        settings is null ? string.Empty : $"{settings.Hour:00}:{settings.Minute:00}";
+
+    private static string Stamp(DateTimeOffset at) => at.ToString("g", CultureInfo.CurrentCulture);
+}
