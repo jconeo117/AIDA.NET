@@ -27,8 +27,8 @@ La aplicación de la clínica, en Blazor, servida desde el equipo servidor a los
   - **la historia clínica** (`/historia/{persona}`, `/historia/atencion/{id}`): las atenciones de una persona, el
     borrador y la firma repitiendo la contraseña. Se abre desde la ficha y desde la cita atendida, solo con `health.read`
     ([0040](../adr/0040-el-documento-firmado.md));
-  - **Ajustes** (`/ajustes`), por ahora con una sola tarjeta: hacer la copia, que se descarga en el navegador y pide
-    `snapshot.create`;
+  - **Ajustes** (`/ajustes`), con `snapshot.create`: la copia manual, que se descarga en el navegador, y el panel de las
+    copias automáticas (carpeta, hora, frase de recuperación, hacer una ahora y la constancia);
   - después, la licencia y las demás tarjetas de Ajustes;
 - **la raíz de composición** (`AidaWebApp`): registra los servicios, la autenticación y la tubería, y la usan
   `Program.cs` y los tests. Antes de abrir nada, aplica la copia preparada si la hay. Elige el protector de la clave del equipo según el sistema y el entorno, fija el techo de
@@ -48,7 +48,8 @@ Todos los proyectos de `src/` salvo `Aida.Guards`.
 - `AidaWebApp.Build(args, configure)`: construye el servidor sin arrancarlo. Los tests le dan su certificado, sus
   carpetas y su reloj.
 - Las rutas: `/entrar`, `/primer-usuario`, `/bloqueado`, `/usuarios`, `/agenda`, `/historia/{persona}`, `/historia/atencion/{id}`, `/ajustes`, `/`, `POST /salir`,
-  `POST /ajustes/copia` y `POST /primer-usuario/restaurar`.
+  `POST /ajustes/copia`, `POST /ajustes/copias/lugar`, `POST /ajustes/copias/frase`, `POST /ajustes/copias/ahora`,
+  `/ajustes/copias/constancia.csv` y `POST /primer-usuario/restaurar`.
 
 ## Lo que no hace
 - No contiene lógica de dominio: la de cada brazo vive en su proyecto.

@@ -36,6 +36,9 @@
   frase que AIDA mostró. Son dos escrituras, y entre una y otra algo puede fallar. Si no coinciden, la clave del equipo
   no es la de la frase que tiene la clínica: la copia se rechaza (`key_missing`) y administración ve el aviso de
   generar la frase de nuevo.
+- **No poder leer la clave no es lo mismo que no tenerla.** Un archivo ocupado por otro programa, o sin permiso, es
+  `key_file_blocked`: no se copia, se avisa, y el aviso dice que **no** se genere otra frase. Pedir una frase nueva por
+  un bloqueo de un segundo dejaría sin valor el papel que la clínica tiene guardado.
 - **Cada archivo tiene su clave:** `HKDF(clave de copias, sal del archivo, "aida-snapshot-file")`. El formato
   `AIDACOPIA3` lleva en la cabecera la sal de la instalación, las iteraciones y la sal del archivo. Lo demás es lo de
   `AIDACOPIA2`: los trozos, los datos asociados y el contenido. La restauración lee los dos formatos, y la copia
@@ -43,7 +46,9 @@
 - **Una copia automática solo cuenta si se lee entera:** se descifra, se extrae y se comprueba la base como al
   restaurar. Se escribe con un nombre temporal, y solo cambia a su nombre final si la comprobación pasa.
 - **Las copias viejas se borran solo después de una copia buena**, y solo los archivos con el nombre exacto de las
-  copias automáticas.
+  copias automáticas. **No poder borrar una vieja no estropea la nueva**: en cuanto la copia está comprobada y
+  con su nombre final, el intento es bueno. La que no se dejó borrar se vuelve a intentar con la copia siguiente, y la
+  auditoría dice cuántas quedaron. Si contara como un fallo, AIDA repetiría la copia cada hora y llenaría la carpeta.
 - **Cuándo se hace:** una vez al día, a la hora que fija administración. Si AIDA estaba apagada a esa hora, se hace al
   arrancar. Tras un fallo se reintenta como mucho cada hora.
 - **Cada intento queda en dos sitios:**
@@ -77,5 +82,7 @@
   - un fallo no borra ninguna copia anterior;
   - si la base falla después de guardar la clave, no se copia con esa clave y el estado lo dice;
   - el reparto de las copias viejas solo toca los nombres exactos;
+  - una copia vieja que no se deja borrar no convierte en fallida la nueva, ni impide borrar las demás;
+  - con el archivo de la clave ocupado, las páginas de administración se abren y dicen qué pasa;
   - la frase no aparece en ningún byte de la carpeta de datos ni de la base.
 - La guarda A2: nada de esto se llama «backup» en `Aida.Platform`.
