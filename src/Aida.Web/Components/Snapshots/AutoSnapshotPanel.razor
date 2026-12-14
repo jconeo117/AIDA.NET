@@ -35,7 +35,7 @@
     <p>@Text["auto_snapshot_phrase_text"]</p>
     <form method="post" action="/ajustes/copias/frase">
         <AntiforgeryToken />
-        <label><input type="password" name="password" autocomplete="current-password" required /></label>
+        <label>@Text["password_label"] <input type="password" name="password" autocomplete="current-password" required /></label>
         <button type="submit">@Text["auto_snapshot_phrase_button"]</button>
     </form>
 
@@ -64,7 +64,7 @@
         var settings = Store.Settings();
         _status = settings is { HasPhrase: true }
             ? RunnerOf().Status()
-            : new AutoSnapshotStatus(settings, KeyAvailable: false, LastSucceeded: null, LastFailed: null, Stale: false);
+            : new AutoSnapshotStatus(settings, SnapshotKeyState.Missing, LastSucceeded: null, LastFailed: null, Stale: false);
     }
 
     private IEnumerable<string> StatusLines()
@@ -75,9 +75,14 @@
             yield break;
         }
 
-        if (!_status.KeyAvailable)
+        switch (_status.Key)
         {
-            yield return Text["auto_snapshot_key_missing"];
+            case SnapshotKeyState.Blocked:
+                yield return Text["auto_snapshot_key_blocked"];
+                break;
+            case SnapshotKeyState.Missing:
+                yield return Text["auto_snapshot_key_missing"];
+                break;
         }
 
         if (_status.LastSucceeded is { } good)

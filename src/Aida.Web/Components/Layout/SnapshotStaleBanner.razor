@@ -32,11 +32,11 @@
         }
 
         var status = RunnerOf().Status();
-        if (!status.KeyAvailable)
+        return status.Key switch
         {
-            return Text["auto_snapshot_key_missing"];
-        }
-
-        return status.Stale ? Text["auto_snapshot_stale"] : null;
+            SnapshotKeyState.Blocked => Text["auto_snapshot_key_blocked"],
+            SnapshotKeyState.Missing => Text["auto_snapshot_key_missing"],
+            _ => status.Stale ? Text["auto_snapshot_stale"] : null,
+        };
     }
 }

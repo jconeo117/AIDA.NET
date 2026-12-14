@@ -87,7 +87,8 @@ public sealed class AutoSnapshotSetup
     /// <param name="actor">Quien la genera; la auditoría lo guarda.</param>
     /// <param name="workstation">Desde qué puesto.</param>
     /// <returns>La frase, con sus grupos, para el kit. Es la única vez que sale de este objeto.</returns>
-    /// <exception cref="AutoSnapshotException"><see cref="AutoSnapshotError.NotConfigured"/> si aún no se guardó el lugar.</exception>
+    /// <exception cref="AutoSnapshotException"><see cref="AutoSnapshotError.NotConfigured"/> si aún no se guardó el lugar;
+    /// <see cref="AutoSnapshotError.KeyFileBlocked"/> si el archivo de la clave está ocupado, y entonces la frase no cambia.</exception>
     /// <remarks>
     /// <para>Una frase nueva deja sin poder abrir las copias anteriores con ella: eso se avisa en la pantalla, y por eso pide la
     /// contraseña en el punto de entrada (ADR 0043, D6).</para>

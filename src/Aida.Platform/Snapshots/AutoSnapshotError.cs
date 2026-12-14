@@ -26,6 +26,9 @@ public enum AutoSnapshotError
     /// <summary>La clave de la copia no se abre en este equipo.</summary>
     KeyMissing,
 
+    /// <summary>El archivo de la clave está ocupado o sin permiso: la clave puede estar bien, pero ahora no se puede leer ni guardar.</summary>
+    KeyFileBlocked,
+
     /// <summary>No se pudo escribir el archivo en la carpeta.</summary>
     WriteFailed,
 

@@ -19,6 +19,7 @@ public static class AutoSnapshotErrorCodes
         AutoSnapshotError.TimeOutOfRange => "time_out_of_range",
         AutoSnapshotError.NoPhrase => "no_phrase",
         AutoSnapshotError.KeyMissing => "key_missing",
+        AutoSnapshotError.KeyFileBlocked => "key_file_blocked",
         AutoSnapshotError.WriteFailed => "write_failed",
         AutoSnapshotError.VerifyFailed => "verify_failed",
         AutoSnapshotError.TooLarge => "too_large",

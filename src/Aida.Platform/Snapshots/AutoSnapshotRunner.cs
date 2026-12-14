@@ -81,10 +81,10 @@ public sealed class AutoSnapshotRunner
     public AutoSnapshotStatus Status()
     {
         var settings = _store.Settings();
-        var keyAvailable = KeyAvailable(settings);
+        var key = KeyStateOf(settings);
         var lastSucceeded = _store.LastSucceeded();
         var stale = settings is { HasPhrase: true } && AutoSnapshotSchedule.IsStale(_time.GetLocalNow(), lastSucceeded?.FinishedAt);
-        return new AutoSnapshotStatus(settings, keyAvailable, lastSucceeded, _store.LastFailed(), stale);
+        return new AutoSnapshotStatus(settings, key, lastSucceeded, _store.LastFailed(), stale);
     }
 
     /// <summary>Hace la copia programada, si toca.</summary>
@@ -271,14 +271,22 @@ public sealed class AutoSnapshotRunner
         }
     }
 
-    private bool KeyAvailable(AutoSnapshotSettings? settings)
+    /// <summary>Cómo está la clave. Un archivo ocupado es un estado, no una excepción: el estado se pinta en cada página.</summary>
+    private SnapshotKeyState KeyStateOf(AutoSnapshotSettings? settings)
     {
         if (settings is not { HasPhrase: true })
         {
-            return false;
+            return SnapshotKeyState.Missing;
         }
 
-        using var secret = _keyring.TryOpen();
-        return secret is not null && secret.Matches(settings);
+        try
+        {
+            using var secret = _keyring.TryOpen();
+            return secret is not null && secret.Matches(settings) ? SnapshotKeyState.Available : SnapshotKeyState.Missing;
+        }
+        catch (AutoSnapshotException exception) when (exception.Error == AutoSnapshotError.KeyFileBlocked)
+        {
+            return SnapshotKeyState.Blocked;
+        }
     }
 }

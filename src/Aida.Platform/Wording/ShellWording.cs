@@ -38,6 +38,7 @@ public sealed class ShellWording
         "auto_snapshot_phrase_text", "auto_snapshot_phrase_button", "auto_snapshot_now", "auto_snapshot_csv",
         "auto_snapshot_csv_header", "auto_snapshot_last_ok", "auto_snapshot_last_failed", "auto_snapshot_never",
         "auto_snapshot_stale", "auto_snapshot_no_phrase", "auto_snapshot_key_missing", "auto_snapshot_banner_link",
+        "auto_snapshot_key_blocked", "auto_snapshot_error_key_file_blocked",
         "auto_snapshot_saved", "auto_snapshot_error_not_configured", "auto_snapshot_error_not_absolute",
         "auto_snapshot_error_folder_missing", "auto_snapshot_error_keep_out_of_range",
         "auto_snapshot_error_time_out_of_range", "auto_snapshot_error_no_phrase", "auto_snapshot_error_key_missing",

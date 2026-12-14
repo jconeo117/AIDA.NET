@@ -10,6 +10,9 @@ namespace Aida.Platform.Snapshots;
 /// envuelve con la clave del equipo (ADR 0043, D2). La frase y la clave maestra no se guardan nunca.</para>
 /// <para>Si la clave no se puede abrir (otro equipo, o una restauración que trajo otra clave del equipo), <see cref="TryOpen"/>
 /// devuelve <see langword="null"/> y la pantalla pide generar la frase de nuevo, en vez de fallar en silencio.</para>
+/// <para>«No hay clave» y «no se puede leer ahora» son cosas distintas: un archivo ocupado por otro programa, o sin permiso,
+/// sale como <see cref="AutoSnapshotError.KeyFileBlocked"/> y no pide una frase nueva, porque la guardada puede seguir
+/// valiendo (ADR 0043).</para>
 /// </remarks>
 public sealed class SnapshotKeyring
 {
@@ -32,6 +35,8 @@ public sealed class SnapshotKeyring
     /// <remarks>Se escribe en un archivo temporal y luego se renombra: si la escritura falla a mitad, la clave anterior sigue
     /// en su sitio y las copias ya hechas con ella siguen abriéndose. Crea la carpeta de la clave si no existe: el llavero no supone
     /// que otro la haya creado.</remarks>
+    /// <exception cref="AutoSnapshotException"><see cref="AutoSnapshotError.KeyFileBlocked"/> si el archivo está ocupado o sin
+    /// permiso. La clave anterior sigue en su sitio.</exception>
     public void Store(SnapshotSecret secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
@@ -45,6 +50,10 @@ public sealed class SnapshotKeyring
             MachineKey.WriteNew(temporary, raw, _protector);
             File.Move(temporary, file, overwrite: true);
         }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            throw new AutoSnapshotException(AutoSnapshotError.KeyFileBlocked, RemoveLeftover(temporary, failure));
+        }
         finally
         {
             CryptographicOperations.ZeroMemory(raw);
@@ -52,25 +61,26 @@ public sealed class SnapshotKeyring
     }
 
     /// <summary>Abre la clave de la copia guardada en este equipo, con su sal y sus iteraciones.</summary>
-    /// <returns>La terna; quien llama la suelta. <see langword="null"/> si no hay clave guardada, no se puede abrir aquí o no
+    /// <returns>La terna; quien llama la suelta. <see langword="null"/> si no hay clave guardada, no es de este equipo o no
     /// tiene la forma esperada.</returns>
-    /// <remarks>Cualquier fallo al abrir se lee como «no hay clave»: lo que importa a quien mira es si se puede hacer una copia
-    /// hoy, no por qué no se abre, y el motivo queda en el estado de la copia.</remarks>
+    /// <exception cref="AutoSnapshotException"><see cref="AutoSnapshotError.KeyFileBlocked"/> si el archivo está ocupado o sin
+    /// permiso: la clave puede estar bien, pero ahora no se puede saber.</exception>
+    /// <remarks>Decide la lectura, sin preguntar antes si el archivo existe: con la carpeta sin permiso esa pregunta contesta que
+    /// no, y eso llevaría a pedir una frase nueva cuando la guardada sigue valiendo.</remarks>
     public SnapshotSecret? TryOpen()
     {
-        if (!File.Exists(_paths.SnapshotKeyFile))
-        {
-            return null;
-        }
-
         byte[] raw;
         try
         {
             raw = _protector.Unprotect(File.ReadAllBytes(_paths.SnapshotKeyFile));
         }
-        catch (CryptographicException)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException or CryptographicException)
         {
             return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new AutoSnapshotException(AutoSnapshotError.KeyFileBlocked, exception);
         }
 
         try
@@ -80,6 +90,21 @@ public sealed class SnapshotKeyring
         finally
         {
             CryptographicOperations.ZeroMemory(raw);
+        }
+    }
+
+    /// <summary>Borra el temporal que haya quedado, sin tapar el fallo que lo dejó.</summary>
+    /// <returns>El fallo original, o los dos juntos si tampoco se pudo borrar.</returns>
+    private static Exception RemoveLeftover(string temporary, Exception failure)
+    {
+        try
+        {
+            File.Delete(temporary);
+            return failure;
+        }
+        catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+        {
+            return new AggregateException(failure, cleanup);
         }
     }
 }
