@@ -29,8 +29,13 @@
   - `clave de copias = HKDF-Expand(maestra, "aida-snapshot-v1")`;
   - `clave de recuperación = HKDF-Expand(maestra, "aida-admin-recovery-v1")`, que se usará en N022 y que N021 no
     calcula.
-- **El equipo guarda solo la clave de copias**, envuelta con su protector (DPAPI, [0034](0034-clave-del-equipo.md)),
-  en `keys/snapshot.key`. La frase y la maestra no se guardan nunca. Restaurar en otro equipo pide la frase.
+- **El equipo guarda la clave de copias con la sal y las iteraciones de las que salió**, las tres en un solo archivo
+  envuelto con su protector (DPAPI, [0034](0034-clave-del-equipo.md)), `keys/snapshot.key`. La frase y la maestra no
+  se guardan nunca. Restaurar en otro equipo pide la frase.
+- **Sin acuerdo entre ese archivo y la base no se copia.** La base también guarda la sal y las iteraciones de la última
+  frase que AIDA mostró. Son dos escrituras, y entre una y otra algo puede fallar. Si no coinciden, la clave del equipo
+  no es la de la frase que tiene la clínica: la copia se rechaza (`key_missing`) y administración ve el aviso de
+  generar la frase de nuevo.
 - **Cada archivo tiene su clave:** `HKDF(clave de copias, sal del archivo, "aida-snapshot-file")`. El formato
   `AIDACOPIA3` lleva en la cabecera la sal de la instalación, las iteraciones y la sal del archivo. Lo demás es lo de
   `AIDACOPIA2`: los trozos, los datos asociados y el contenido. La restauración lee los dos formatos, y la copia
@@ -48,6 +53,10 @@
   `RandomNumberGenerator` son de la biblioteca base. El código QR del kit se deja para cuando haga falta, con su ADR.
 
 ## Consecuencias
+- **La comprobación de una copia usa la clave guardada, no la frase**, que AIDA no tiene. Por eso no puede notar sola
+  que la frase del papel es otra, y por eso se exige el acuerdo de arriba antes de copiar.
+- Si la respuesta con el kit se pierde por el camino, la frase queda puesta y nadie la vio. Quien la generó no tiene su
+  hoja, y tiene que generarla otra vez.
 - La clínica tiene una copia comprobada cada día sin que nadie haga nada, y una hoja con la frase para restaurarla en
   otro equipo.
 - **Si se pierde la frase, las copias automáticas no se pueden abrir en otro equipo.** Por eso el kit se imprime al
@@ -66,6 +75,7 @@
   - `AIDACOPIA2` se sigue restaurando.
 - Tests de la ejecución:
   - un fallo no borra ninguna copia anterior;
+  - si la base falla después de guardar la clave, no se copia con esa clave y el estado lo dice;
   - el reparto de las copias viejas solo toca los nombres exactos;
   - la frase no aparece en ningún byte de la carpeta de datos ni de la base.
 - La guarda A2: nada de esto se llama «backup» en `Aida.Platform`.
