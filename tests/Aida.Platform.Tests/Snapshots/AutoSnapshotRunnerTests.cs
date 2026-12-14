@@ -261,6 +261,146 @@ public sealed class AutoSnapshotRunnerTests
         Assert.True(env.Runner.Status().Stale);
     }
 
+    [Fact]
+    public void Fallo_a_medias_al_guardar_sal_impide_copiar_refleja_estado_y_una_frase_nueva_se_restaura_con_ella()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 14);
+
+        // 1. Se genera una frase y se hace una copia buena
+        var firstPhrase = env.Setup.NewPhrase(Admin, "ws1");
+        var firstRun = env.Runner.RunNow(Admin, "ws1");
+        Assert.True(firstRun.Succeeded);
+        Assert.NotNull(firstRun.File);
+        var goodFilePath = Path.Combine(env.BackupFolder, firstRun.File);
+        Assert.True(File.Exists(goodFilePath));
+        Assert.True(env.Runner.Status().KeyAvailable);
+
+        // 2. Trigger de SQLite que aborta el siguiente UPDATE de install_salt
+        using (var conn = env.Database.Open())
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TRIGGER abortar_update_sal
+                BEFORE UPDATE OF install_salt ON auto_snapshot
+                BEGIN
+                    SELECT RAISE(ABORT, 'fallo simulado al guardar sal');
+                END;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        // 3. NewPhrase lanza tras haber escrito la clave nueva en el llavero
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Throws<SqliteException>(() => env.Setup.NewPhrase(Admin, "ws1"));
+
+        // 4. RunNow da key_missing, no aparece ninguna copia nueva ni .tmp, y la buena sigue en su sitio
+        var failedRun = env.Runner.RunNow(Admin, "ws1");
+        Assert.False(failedRun.Succeeded);
+        Assert.Equal("key_missing", failedRun.Reason);
+        Assert.Null(failedRun.File);
+        Assert.Empty(Directory.GetFiles(env.BackupFolder, "*.tmp"));
+        var filesAfterFailure = Directory.GetFiles(env.BackupFolder);
+        Assert.Single(filesAfterFailure);
+        Assert.Equal(goodFilePath, filesAfterFailure[0]);
+
+        // 5. Status().KeyAvailable es false
+        Assert.False(env.Runner.Status().KeyAvailable);
+
+        // 6. Se quita el trigger, se genera otra frase, se copia y esa copia se restaura con ESA frase
+        using (var conn = env.Database.Open())
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "DROP TRIGGER abortar_update_sal;";
+            cmd.ExecuteNonQuery();
+        }
+
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        var secondPhrase = env.Setup.NewPhrase(Admin, "ws1");
+        Assert.True(env.Runner.Status().KeyAvailable);
+
+        var secondRun = env.Runner.RunNow(Admin, "ws1");
+        Assert.True(secondRun.Succeeded);
+        Assert.NotNull(secondRun.File);
+        var secondFilePath = Path.Combine(env.BackupFolder, secondRun.File);
+        Assert.True(File.Exists(secondFilePath));
+
+        // Restauración en otro equipo vacío con la segunda frase
+        using var target = new RunnerEnv();
+        var stager = new SnapshotStager(target.Paths, target.Protector, new Dictionary<string, int>());
+        using (var input = File.OpenRead(secondFilePath))
+        {
+            stager.Stage(input, secondPhrase);
+        }
+
+        Assert.True(File.Exists(Path.Combine(target.Paths.RestoreStagingDirectory, SnapshotEntries.Database)));
+
+        // La primera frase no abre la segunda copia
+        using (var input = File.OpenRead(secondFilePath))
+        {
+            var ex = Assert.Throws<SnapshotException>(() => stager.Stage(input, firstPhrase));
+            Assert.Equal(SnapshotError.BadPassphrase, ex.Error);
+        }
+    }
+
+    [Fact]
+    public void Fallo_a_medias_en_el_primer_uso_sin_frase_anterior_da_no_phrase()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 14);
+
+        using (var conn = env.Database.Open())
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TRIGGER abortar_update_sal_inicial
+                BEFORE UPDATE OF install_salt ON auto_snapshot
+                BEGIN
+                    SELECT RAISE(ABORT, 'fallo simulado en primer uso');
+                END;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        Assert.Throws<SqliteException>(() => env.Setup.NewPhrase(Admin, "ws1"));
+
+        var run = env.Runner.RunNow(Admin, "ws1");
+        Assert.False(run.Succeeded);
+        Assert.Equal("no_phrase", run.Reason);
+        Assert.Empty(Directory.GetFiles(env.BackupFolder));
+        Assert.False(env.Runner.Status().KeyAvailable);
+    }
+
+    [Fact]
+    public void La_cabecera_de_una_copia_lleva_la_sal_y_las_iteraciones_del_llavero()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 14);
+        env.Setup.NewPhrase(Admin, "ws1");
+
+        byte[] keyringSalt;
+        int keyringIterations;
+        using (var secret = env.Keyring.TryOpen())
+        {
+            Assert.NotNull(secret);
+            keyringSalt = secret.InstallSalt.ToArray();
+            keyringIterations = secret.Iterations;
+        }
+
+        var run = env.Runner.RunNow(Admin, "ws1");
+        Assert.True(run.Succeeded);
+        Assert.NotNull(run.File);
+
+        var header = new byte[SnapshotFormat.RecoverableHeaderLength];
+        using (var stream = File.OpenRead(Path.Combine(env.BackupFolder, run.File)))
+        {
+            stream.ReadExactly(header);
+        }
+
+        Assert.True(SnapshotFormat.Salt(header).SequenceEqual(keyringSalt));
+        Assert.Equal((uint)keyringIterations, SnapshotFormat.IterationsOf(header));
+    }
+
     private static string[] SeedOldCopies(string folder, int count)
     {
         var files = new string[count];

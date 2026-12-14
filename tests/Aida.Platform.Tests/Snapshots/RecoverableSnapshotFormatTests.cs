@@ -305,18 +305,39 @@ public sealed class RecoverableSnapshotFormatTests
 
             // Guardar y abrir
             var key = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
-            keyring.Store(key);
+            var salt = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+            using (var secret = new SnapshotSecret(key, salt, SnapshotFormat.Iterations))
+            {
+                keyring.Store(secret);
+            }
+
             Assert.True(File.Exists(paths.SnapshotKeyFile));
             Assert.False(File.Exists(paths.SnapshotKeyFile + ".tmp"));
 
-            var opened = keyring.TryOpen();
-            Assert.NotNull(opened);
-            Assert.Equal(key, opened);
+            using (var opened = keyring.TryOpen())
+            {
+                Assert.NotNull(opened);
+                Assert.Equal(key, opened.Key.ToArray());
+                Assert.Equal(salt, opened.InstallSalt.ToArray());
+                Assert.Equal(SnapshotFormat.Iterations, opened.Iterations);
+            }
 
-            // Sobrescribir con clave nueva
+            // Sobrescribir con clave, sal e iteraciones nuevas
             var key2 = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
-            keyring.Store(key2);
-            Assert.Equal(key2, keyring.TryOpen());
+            var salt2 = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+            var iterations2 = SnapshotFormat.Iterations + 1000;
+            using (var secret2 = new SnapshotSecret(key2, salt2, iterations2))
+            {
+                keyring.Store(secret2);
+            }
+
+            using (var opened2 = keyring.TryOpen())
+            {
+                Assert.NotNull(opened2);
+                Assert.Equal(key2, opened2.Key.ToArray());
+                Assert.Equal(salt2, opened2.InstallSalt.ToArray());
+                Assert.Equal(iterations2, opened2.Iterations);
+            }
 
             // Con otro protector (otro equipo) -> null
             var otherProtector = new FailingUnprotectProtector();
@@ -346,8 +367,17 @@ public sealed class RecoverableSnapshotFormatTests
             var paths = new ServerPaths(Path.Combine(tempDir, "packs"), tempDir);
             var keyring = new SnapshotKeyring(paths, new DevelopmentKeyProtector());
             var key = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
-            keyring.Store(key);
-            Assert.Equal(key, keyring.TryOpen());
+            var salt = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+            using (var secret = new SnapshotSecret(key, salt, SnapshotFormat.Iterations))
+            {
+                keyring.Store(secret);
+            }
+
+            using var opened = keyring.TryOpen();
+            Assert.NotNull(opened);
+            Assert.Equal(key, opened.Key.ToArray());
+            Assert.Equal(salt, opened.InstallSalt.ToArray());
+            Assert.Equal(SnapshotFormat.Iterations, opened.Iterations);
         }
         finally
         {
