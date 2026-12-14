@@ -30,7 +30,8 @@ public sealed class SnapshotKeyring
     /// <summary>Guarda la clave de la copia, sustituyendo la anterior.</summary>
     /// <param name="snapshotKey">La clave de la copia, en claro. Quien llama la borra.</param>
     /// <remarks>Se escribe en un archivo temporal y luego se renombra: si la escritura falla a mitad, la clave anterior sigue
-    /// en su sitio y las copias ya hechas con ella siguen abriéndose.</remarks>
+    /// en su sitio y las copias ya hechas con ella siguen abriéndose. Crea la carpeta de la clave si no existe: el llavero no supone
+    /// que otro la haya creado.</remarks>
     public void Store(ReadOnlySpan<byte> snapshotKey)
     {
         var file = _paths.SnapshotKeyFile;
@@ -38,6 +39,7 @@ public sealed class SnapshotKeyring
         var raw = snapshotKey.ToArray();
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.Delete(temporary);
             MachineKey.WriteNew(temporary, raw, _protector);
             File.Move(temporary, file, overwrite: true);
