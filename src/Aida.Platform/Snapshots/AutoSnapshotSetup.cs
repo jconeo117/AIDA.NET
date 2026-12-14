@@ -91,8 +91,8 @@ public sealed class AutoSnapshotSetup
     /// <remarks>
     /// <para>Una frase nueva deja sin poder abrir las copias anteriores con ella: eso se avisa en la pantalla, y por eso pide la
     /// contraseña en el punto de entrada (ADR 0043, D6).</para>
-    /// <para>El orden es el del contrato: la clave de la copia se guarda primero y la sal después. Si la escritura de la sal falla,
-    /// la clave nueva queda guardada sin su sal; el riesgo es una ventana de un fallo de disco, y se anota en el reporte.</para>
+    /// <para>La clave se guarda primero, con su sal y sus iteraciones, y la base después. El orden no importa para la seguridad:
+    /// si la segunda escritura falla, las dos mitades no coinciden, no se copia y se avisa (ADR 0043).</para>
     /// </remarks>
     public string NewPhrase(Actor actor, string workstation)
     {
@@ -113,7 +113,8 @@ public sealed class AutoSnapshotSetup
         var snapshotKey = SnapshotFormat.SnapshotKey(normalized, installSalt, iterations);
         try
         {
-            _keyring.Store(snapshotKey);
+            using var secret = new SnapshotSecret(snapshotKey, installSalt, iterations);
+            _keyring.Store(secret);
         }
         finally
         {

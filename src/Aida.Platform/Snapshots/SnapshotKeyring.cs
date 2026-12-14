@@ -27,16 +27,17 @@ public sealed class SnapshotKeyring
         _protector = protector ?? throw new ArgumentNullException(nameof(protector));
     }
 
-    /// <summary>Guarda la clave de la copia, sustituyendo la anterior.</summary>
-    /// <param name="snapshotKey">La clave de la copia, en claro. Quien llama la borra.</param>
+    /// <summary>Guarda la clave de la copia con su sal y sus iteraciones, sustituyendo la anterior.</summary>
+    /// <param name="secret">La terna en claro. Quien llama la suelta.</param>
     /// <remarks>Se escribe en un archivo temporal y luego se renombra: si la escritura falla a mitad, la clave anterior sigue
     /// en su sitio y las copias ya hechas con ella siguen abriéndose. Crea la carpeta de la clave si no existe: el llavero no supone
     /// que otro la haya creado.</remarks>
-    public void Store(ReadOnlySpan<byte> snapshotKey)
+    public void Store(SnapshotSecret secret)
     {
+        ArgumentNullException.ThrowIfNull(secret);
         var file = _paths.SnapshotKeyFile;
         var temporary = file + TemporaryExtension;
-        var raw = snapshotKey.ToArray();
+        var raw = secret.ToBytes();
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -50,33 +51,35 @@ public sealed class SnapshotKeyring
         }
     }
 
-    /// <summary>Abre la clave de la copia guardada en este equipo.</summary>
-    /// <returns>La clave, en claro; quien llama la borra. <see langword="null"/> si no hay clave guardada o no se puede abrir aquí.</returns>
+    /// <summary>Abre la clave de la copia guardada en este equipo, con su sal y sus iteraciones.</summary>
+    /// <returns>La terna; quien llama la suelta. <see langword="null"/> si no hay clave guardada, no se puede abrir aquí o no
+    /// tiene la forma esperada.</returns>
     /// <remarks>Cualquier fallo al abrir se lee como «no hay clave»: lo que importa a quien mira es si se puede hacer una copia
     /// hoy, no por qué no se abre, y el motivo queda en el estado de la copia.</remarks>
-    public byte[]? TryOpen()
+    public SnapshotSecret? TryOpen()
     {
         if (!File.Exists(_paths.SnapshotKeyFile))
         {
             return null;
         }
 
-        byte[] key;
+        byte[] raw;
         try
         {
-            key = _protector.Unprotect(File.ReadAllBytes(_paths.SnapshotKeyFile));
+            raw = _protector.Unprotect(File.ReadAllBytes(_paths.SnapshotKeyFile));
         }
         catch (CryptographicException)
         {
             return null;
         }
 
-        if (key.Length == SnapshotFormat.KeyLength)
+        try
         {
-            return key;
+            return SnapshotSecret.TryParse(raw);
         }
-
-        CryptographicOperations.ZeroMemory(key);
-        return null;
+        finally
+        {
+            CryptographicOperations.ZeroMemory(raw);
+        }
     }
 }

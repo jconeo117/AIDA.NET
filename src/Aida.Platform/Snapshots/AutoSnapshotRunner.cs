@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Aida.Platform.Audit;
 using Aida.Platform.Keys;
 using Aida.Platform.Paths;
@@ -106,16 +105,15 @@ public sealed class AutoSnapshotRunner
     {
         var started = _time.GetLocalNow();
         string? temporary = null;
-        byte[]? key = null;
         try
         {
             var settings = RequireSettings();
-            key = RequireKey();
+            using var secret = RequireSecret(settings);
             RequireFolder(settings.Folder);
             temporary = Path.Combine(settings.Folder, AutoSnapshotFiles.TemporaryName(started));
             var final = Path.Combine(settings.Folder, AutoSnapshotFiles.FinalName(started));
-            var bytes = WriteCopy(temporary, settings, key);
-            Verify(temporary, key);
+            var bytes = WriteCopy(temporary, secret);
+            Verify(temporary, secret);
             File.Move(temporary, final);
             temporary = null;
             Prune(settings.Folder, settings.Keep);
@@ -128,10 +126,6 @@ public sealed class AutoSnapshotRunner
         finally
         {
             RemoveTemporary(temporary);
-            if (key is not null)
-            {
-                CryptographicOperations.ZeroMemory(key);
-            }
         }
     }
 
@@ -141,8 +135,17 @@ public sealed class AutoSnapshotRunner
         return settings.HasPhrase ? settings : throw new AutoSnapshotException(AutoSnapshotError.NoPhrase);
     }
 
-    private byte[] RequireKey() =>
-        _keyring.TryOpen() ?? throw new AutoSnapshotException(AutoSnapshotError.KeyMissing);
+    private SnapshotSecret RequireSecret(AutoSnapshotSettings settings)
+    {
+        var secret = _keyring.TryOpen();
+        if (secret is not null && secret.Matches(settings))
+        {
+            return secret;
+        }
+
+        secret?.Dispose();
+        throw new AutoSnapshotException(AutoSnapshotError.KeyMissing);
+    }
 
     private static void RequireFolder(string folder)
     {
@@ -153,13 +156,13 @@ public sealed class AutoSnapshotRunner
     }
 
     /// <summary>Escribe la copia en el temporal, y devuelve su tamaño ya cerrado.</summary>
-    private long WriteCopy(string temporary, AutoSnapshotSettings settings, byte[] key)
+    private long WriteCopy(string temporary, SnapshotSecret secret)
     {
         try
         {
             using (var output = File.Create(temporary))
             {
-                _writer.WriteRecoverable(output, key, settings.InstallSalt!, settings.Iterations!.Value);
+                _writer.WriteRecoverable(output, secret.Key, secret.InstallSalt, secret.Iterations);
             }
 
             return new FileInfo(temporary).Length;
@@ -175,11 +178,11 @@ public sealed class AutoSnapshotRunner
     }
 
     /// <summary>Verifica el temporal con el mismo lector que la restauración: si no pasa, no se renombra.</summary>
-    private void Verify(string temporary, byte[] key)
+    private void Verify(string temporary, SnapshotSecret secret)
     {
         try
         {
-            SnapshotVerifier.Verify(temporary, key, _paths, _protector, _armSchemaVersions);
+            SnapshotVerifier.Verify(temporary, secret.Key, _paths, _protector, _armSchemaVersions);
         }
         catch (SnapshotException exception)
         {
@@ -241,13 +244,7 @@ public sealed class AutoSnapshotRunner
             return false;
         }
 
-        var key = _keyring.TryOpen();
-        if (key is null)
-        {
-            return false;
-        }
-
-        CryptographicOperations.ZeroMemory(key);
-        return true;
+        using var secret = _keyring.TryOpen();
+        return secret is not null && secret.Matches(settings);
     }
 }
