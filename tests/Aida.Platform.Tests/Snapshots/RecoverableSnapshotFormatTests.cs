@@ -422,6 +422,149 @@ public sealed class RecoverableSnapshotFormatTests
         }
     }
 
+    [Fact]
+    public void SnapshotKeyring_con_archivo_ocupado_lanza_KeyFileBlocked_y_al_soltarlo_abre_la_misma_clave()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "aida-keyring-lock-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var paths = new ServerPaths(Path.Combine(tempDir, "packs"), tempDir);
+            var protector = new DevelopmentKeyProtector();
+            var keyring = new SnapshotKeyring(paths, protector);
+
+            // Sin carpeta keys ni archivo -> null
+            Assert.False(Directory.Exists(Path.GetDirectoryName(paths.SnapshotKeyFile)!));
+            Assert.Null(keyring.TryOpen());
+
+            // Con carpeta keys pero sin archivo -> null
+            Directory.CreateDirectory(Path.GetDirectoryName(paths.SnapshotKeyFile)!);
+            Assert.Null(keyring.TryOpen());
+
+            var key = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
+            var salt = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+            using (var secret = new SnapshotSecret(key, salt, SnapshotFormat.Iterations))
+            {
+                keyring.Store(secret);
+            }
+
+            // Con clave de otro equipo -> null
+            var otherKeyring = new SnapshotKeyring(paths, new FailingUnprotectProtector());
+            Assert.Null(otherKeyring.TryOpen());
+
+            // Con archivo ocupado (FileShare.None) -> lanza KeyFileBlocked
+            using (new FileStream(paths.SnapshotKeyFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var ex = Assert.Throws<AutoSnapshotException>(() => keyring.TryOpen());
+                Assert.Equal(AutoSnapshotError.KeyFileBlocked, ex.Error);
+            }
+
+            // Al soltar el archivo vuelve a abrir exactamente la misma clave
+            using var reopened = keyring.TryOpen();
+            Assert.NotNull(reopened);
+            Assert.Equal(key, reopened.Key.ToArray());
+            Assert.Equal(salt, reopened.InstallSalt.ToArray());
+            Assert.Equal(SnapshotFormat.Iterations, reopened.Iterations);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SnapshotKeyring_Store_con_archivo_ocupado_no_deja_tmp_y_si_lanza_conserva_la_clave_anterior()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "aida-keyring-store-lock-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var paths = new ServerPaths(Path.Combine(tempDir, "packs"), tempDir);
+            var keyring = new SnapshotKeyring(paths, new DevelopmentKeyProtector());
+
+            var key1 = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
+            var salt1 = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+            using (var secret1 = new SnapshotSecret(key1, salt1, SnapshotFormat.Iterations))
+            {
+                keyring.Store(secret1);
+            }
+
+            var key2 = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
+            var salt2 = RandomNumberGenerator.GetBytes(SnapshotFormat.SaltLength);
+            var threwBlocked = false;
+            using (new FileStream(paths.SnapshotKeyFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            using (var secret2 = new SnapshotSecret(key2, salt2, SnapshotFormat.Iterations + 1))
+            {
+                try
+                {
+                    keyring.Store(secret2);
+                }
+                catch (AutoSnapshotException ex)
+                {
+                    Assert.Equal(AutoSnapshotError.KeyFileBlocked, ex.Error);
+                    threwBlocked = true;
+                }
+
+                Assert.False(File.Exists(paths.SnapshotKeyFile + ".tmp"));
+            }
+
+            Assert.False(File.Exists(paths.SnapshotKeyFile + ".tmp"));
+
+            using var opened = keyring.TryOpen();
+            Assert.NotNull(opened);
+            if (threwBlocked)
+            {
+                Assert.Equal(key1, opened.Key.ToArray());
+                Assert.Equal(salt1, opened.InstallSalt.ToArray());
+                Assert.Equal(SnapshotFormat.Iterations, opened.Iterations);
+            }
+            else
+            {
+                Assert.Equal(key2, opened.Key.ToArray());
+                Assert.Equal(salt2, opened.InstallSalt.ToArray());
+                Assert.Equal(SnapshotFormat.Iterations + 1, opened.Iterations);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Cabecera_con_iteraciones_justo_por_encima_del_tope_da_BadFile()
+    {
+        var header = new byte[SnapshotFormat.RecoverableHeaderLength + 16];
+        "AIDACOPIA3\n"u8.CopyTo(header);
+        RandomNumberGenerator.Fill(header.AsSpan(SnapshotFormat.MagicLength, SnapshotFormat.SaltLength));
+        BinaryPrimitives.WriteUInt32BigEndian(
+            header.AsSpan(SnapshotFormat.IterationsOffset, 4),
+            (uint)(SnapshotFormat.MaxIterations + 1));
+        RandomNumberGenerator.Fill(header.AsSpan(SnapshotFormat.HeaderLength, SnapshotFormat.SaltLength));
+
+        var dummyKey = RandomNumberGenerator.GetBytes(SnapshotFormat.KeyLength);
+        try
+        {
+            using var inputByKey = new MemoryStream(header);
+            var exByKey = Assert.Throws<SnapshotException>(() => new ChunkDecryptingStream(inputByKey, dummyKey));
+            Assert.Equal(SnapshotError.BadFile, exByKey.Error);
+
+            using var inputByPhrase = new MemoryStream(header);
+            var exByPhrase = Assert.Throws<SnapshotException>(() => new ChunkDecryptingStream(inputByPhrase, RecoveryPhrase.Generate()));
+            Assert.Equal(SnapshotError.BadFile, exByPhrase.Error);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dummyKey);
+        }
+    }
+
     private static byte[] EncryptRecoverable(byte[] data, byte[] snapshotKey, byte[] installSalt)
     {
         using var memory = new MemoryStream();

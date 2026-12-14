@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Aida.Platform.Audit;
 using Aida.Platform.Keys;
 using Aida.Platform.Paths;
@@ -401,6 +402,239 @@ public sealed class AutoSnapshotRunnerTests
         Assert.Equal((uint)keyringIterations, SnapshotFormat.IterationsOf(header));
     }
 
+    [Fact]
+    public void Una_vieja_que_no_se_deja_borrar_deja_copia_ok_actualiza_LastSucceeded_no_reintenta_en_una_hora_y_registra_leftover()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 7);
+        env.Setup.NewPhrase(Admin, "ws1");
+        var oldFiles = SeedOldCopies(env.BackupFolder, 7);
+
+        var runner = env.CreateRunner(path =>
+        {
+            if (string.Equals(path, oldFiles[0], StringComparison.Ordinal))
+            {
+                throw new IOException("archivo ocupado por otro programa");
+            }
+
+            File.Delete(path);
+        });
+
+        var run = runner.RunNow(Admin, "ws1");
+
+        Assert.True(run.Succeeded);
+        Assert.Null(run.Reason);
+        Assert.NotNull(run.File);
+        Assert.NotNull(run.Bytes);
+        Assert.True(run.Bytes > 0);
+        Assert.True(File.Exists(Path.Combine(env.BackupFolder, run.File)));
+        Assert.True(File.Exists(oldFiles[0]));
+
+        var status = runner.Status();
+        Assert.NotNull(status.LastSucceeded);
+        Assert.Equal(run.File, status.LastSucceeded.File);
+
+        env.Time.Advance(TimeSpan.FromMinutes(61));
+        Assert.Null(runner.RunIfDue());
+
+        var createdLine = env.Audit.Lines().Single(l => l.Contains("\"kind\": \"auto_snapshot_created\""));
+        Assert.Equal("1", AuditDataValue(createdLine, "leftover"));
+        Assert.Empty(env.Audit.Verify());
+    }
+
+    [Fact]
+    public void Si_sobran_tres_y_falla_la_primera_las_otras_dos_se_borran_y_la_pendiente_se_borra_en_la_siguiente_copia()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 7);
+        env.Setup.NewPhrase(Admin, "ws1");
+        var oldFiles = SeedOldCopies(env.BackupFolder, 9);
+
+        string? blockedPath = null;
+        var failFirst = true;
+        var runner = env.CreateRunner(path =>
+        {
+            if (failFirst)
+            {
+                failFirst = false;
+                blockedPath = path;
+                throw new IOException("primera copia vieja bloqueada");
+            }
+
+            File.Delete(path);
+        });
+
+        var firstRun = runner.RunNow(Admin, "ws1");
+        Assert.True(firstRun.Succeeded);
+        Assert.NotNull(blockedPath);
+        Assert.True(File.Exists(blockedPath));
+
+        var excess = oldFiles[..3];
+        Assert.Contains(blockedPath, excess);
+        foreach (var other in excess.Where(p => !string.Equals(p, blockedPath, StringComparison.Ordinal)))
+        {
+            Assert.False(File.Exists(other), $"Debió borrarse {other} aunque falló la primera");
+        }
+
+        var firstCreatedLine = env.Audit.Lines().Single(l => l.Contains("\"kind\": \"auto_snapshot_created\""));
+        Assert.Equal("1", AuditDataValue(firstCreatedLine, "leftover"));
+
+        // En la siguiente copia, con el borrado ya sano, la que quedó se borra y la auditoría no lleva leftover
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        var secondRun = env.Runner.RunNow(Admin, "ws1");
+        Assert.True(secondRun.Succeeded);
+        Assert.False(File.Exists(blockedPath), "La copia vieja que había quedado debió borrarse en la copia siguiente");
+
+        var createdLines = env.Audit.Lines().Where(l => l.Contains("\"kind\": \"auto_snapshot_created\"")).ToList();
+        Assert.Equal(2, createdLines.Count);
+        Assert.Null(AuditDataValue(createdLines[1], "leftover"));
+    }
+
+    [Theory]
+    [InlineData("io")]
+    [InlineData("unauthorized")]
+    public void Reparto_tolera_IOException_y_UnauthorizedAccessException_con_leftover_en_auditoria(string failureKind)
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 7);
+        env.Setup.NewPhrase(Admin, "ws1");
+        var oldFiles = SeedOldCopies(env.BackupFolder, 7);
+
+        var runner = env.CreateRunner(path =>
+        {
+            if (string.Equals(path, oldFiles[0], StringComparison.Ordinal))
+            {
+                throw failureKind == "io"
+                    ? new IOException("archivo ocupado")
+                    : new UnauthorizedAccessException("archivo de solo lectura");
+            }
+
+            File.Delete(path);
+        });
+
+        var run = runner.RunNow(Admin, "ws1");
+
+        Assert.True(run.Succeeded);
+        Assert.True(File.Exists(oldFiles[0]));
+        var createdLine = env.Audit.Lines().Single(l => l.Contains("\"kind\": \"auto_snapshot_created\""));
+        Assert.Equal("1", AuditDataValue(createdLine, "leftover"));
+    }
+
+    [Fact]
+    public void Reparto_deja_salir_una_excepcion_que_no_es_IO_ni_UnauthorizedAccess()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 7);
+        env.Setup.NewPhrase(Admin, "ws1");
+        SeedOldCopies(env.BackupFolder, 7);
+
+        var runner = env.CreateRunner(_ => throw new InvalidOperationException("error inesperado"));
+
+        Assert.Throws<InvalidOperationException>(() => runner.RunNow(Admin, "ws1"));
+    }
+
+    [Fact]
+    public void Sin_copias_pendientes_de_borrar_la_linea_de_auditoria_no_lleva_leftover()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 7);
+        env.Setup.NewPhrase(Admin, "ws1");
+        SeedOldCopies(env.BackupFolder, 8);
+
+        var run = env.Runner.RunNow(Admin, "ws1");
+
+        Assert.True(run.Succeeded);
+        var createdLine = env.Audit.Lines().Single(l => l.Contains("\"kind\": \"auto_snapshot_created\""));
+        Assert.Null(AuditDataValue(createdLine, "leftover"));
+        Assert.DoesNotContain("leftover", createdLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Con_el_archivo_de_clave_ocupado_Status_es_Blocked_y_RunNow_da_key_file_blocked_sin_tmp_ni_borrar_nada()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 7);
+        env.Setup.NewPhrase(Admin, "ws1");
+        var oldFiles = SeedOldCopies(env.BackupFolder, 8);
+
+        using (new FileStream(env.Paths.SnapshotKeyFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var status = env.Runner.Status();
+            Assert.Equal(SnapshotKeyState.Blocked, status.Key);
+            Assert.False(status.KeyAvailable);
+
+            var run = env.Runner.RunNow(Admin, "ws1");
+            AssertFailedRun(run, "key_file_blocked", env, oldFiles);
+        }
+
+        var recoveredStatus = env.Runner.Status();
+        Assert.Equal(SnapshotKeyState.Available, recoveredStatus.Key);
+        Assert.True(recoveredStatus.KeyAvailable);
+    }
+
+    [Fact]
+    public void NewPhrase_con_archivo_de_clave_ocupado_no_deja_tmp_y_si_lanza_no_cambia_la_base_ni_rompe_la_frase_anterior()
+    {
+        using var env = new RunnerEnv();
+        env.Setup.SetPlace(Admin, "ws1", env.BackupFolder, 20, 0, 14);
+        var originalPhrase = env.Setup.NewPhrase(Admin, "ws1");
+        var originalRun = env.Runner.RunNow(Admin, "ws1");
+        Assert.True(originalRun.Succeeded);
+        Assert.NotNull(originalRun.File);
+        var originalCopyPath = Path.Combine(env.BackupFolder, originalRun.File);
+
+        var settingsBefore = env.Store.Settings()!;
+        var saltBefore = settingsBefore.InstallSalt!.ToArray();
+        var iterationsBefore = settingsBefore.Iterations;
+        var phraseSetAtBefore = settingsBefore.PhraseSetAt;
+
+        var threwBlocked = false;
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        using (new FileStream(env.Paths.SnapshotKeyFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            try
+            {
+                env.Setup.NewPhrase(Admin, "ws1");
+            }
+            catch (AutoSnapshotException ex)
+            {
+                Assert.Equal(AutoSnapshotError.KeyFileBlocked, ex.Error);
+                threwBlocked = true;
+            }
+
+            Assert.False(File.Exists(env.Paths.SnapshotKeyFile + ".tmp"));
+        }
+
+        Assert.False(File.Exists(env.Paths.SnapshotKeyFile + ".tmp"));
+
+        if (threwBlocked)
+        {
+            var settingsAfter = env.Store.Settings()!;
+            Assert.Equal(saltBefore, settingsAfter.InstallSalt);
+            Assert.Equal(iterationsBefore, settingsAfter.Iterations);
+            Assert.Equal(phraseSetAtBefore, settingsAfter.PhraseSetAt);
+            Assert.Equal(SnapshotKeyState.Available, env.Runner.Status().Key);
+        }
+
+        // La frase anterior sigue restaurando la copia hecha con ella
+        using var target = new RunnerEnv();
+        var stager = new SnapshotStager(target.Paths, target.Protector, new Dictionary<string, int>());
+        using (var input = File.OpenRead(originalCopyPath))
+        {
+            stager.Stage(input, originalPhrase);
+        }
+
+        Assert.True(File.Exists(Path.Combine(target.Paths.RestoreStagingDirectory, SnapshotEntries.Database)));
+    }
+
+    private static string? AuditDataValue(string auditLine, string key)
+    {
+        using var outer = JsonDocument.Parse(auditLine);
+        var dataJson = outer.RootElement.GetProperty("data").GetString()!;
+        using var data = JsonDocument.Parse(dataJson);
+        return data.RootElement.TryGetProperty(key, out var value) ? value.GetString() : null;
+    }
+
     private static string[] SeedOldCopies(string folder, int count)
     {
         var files = new string[count];
@@ -465,6 +699,9 @@ public sealed class AutoSnapshotRunnerTests
 
         public AutoSnapshotRunner CreateRunner(IReadOnlyDictionary<string, int> armSchemaVersions) =>
             new(Store, Writer, Keyring, Audit, Paths, Protector, armSchemaVersions, Time);
+
+        public AutoSnapshotRunner CreateRunner(Action<string> delete) =>
+            new(Store, Writer, Keyring, Audit, Paths, Protector, new Dictionary<string, int>(), Time, delete);
 
         public void Dispose()
         {

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using Aida.Platform.Paths;
 using Aida.Platform.Snapshots;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -204,6 +205,66 @@ public sealed class AutoSnapshotWebTests
         Assert.Contains(",ok,aida-", lines[1]);
         Assert.Contains(",manual,1", lines[1]);
         Assert.Contains(",failed,,,no_phrase,manual,1", lines[2]);
+    }
+
+    [Fact]
+    public async Task Con_clave_ocupada_agenda_y_ajustes_dan_200_con_aviso_de_bloqueo_y_sin_archivo_piden_frase()
+    {
+        const string blockedText = "AIDA no puede abrir el archivo de la clave de las copias, y no está copiando. Puede tenerlo ocupado otro programa, como un antivirus. No genere otra frase: la que tiene guardada puede seguir valiendo. Reinicie AIDA y, si el aviso sigue, pida ayuda a soporte.";
+        const string missingText = "La frase de recuperación hay que generarla de nuevo en este equipo.";
+
+        await using var harness = await ServerHarness.CreateAsync();
+        var admin = await CreateAdminAsync(harness);
+        var backupDir = Path.Combine(harness.TempDir, "copias-bloqueo");
+        Directory.CreateDirectory(backupDir);
+
+        var token = await GetAjustesTokenAsync(admin);
+        var lugarRes = await admin.PostAsync("/ajustes/copias/lugar", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["folder"] = backupDir, ["time"] = "20:00", ["keep"] = "14", ["__RequestVerificationToken"] = token,
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, lugarRes.StatusCode);
+
+        token = await GetAjustesTokenAsync(admin);
+        var fraseRes = await admin.PostAsync("/ajustes/copias/frase", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["password"] = AdminPassword, ["__RequestVerificationToken"] = token,
+        }));
+        Assert.Equal(HttpStatusCode.OK, fraseRes.StatusCode);
+
+        var keyFile = harness.App.Services.GetRequiredService<ServerPaths>().SnapshotKeyFile;
+        Assert.True(File.Exists(keyFile));
+
+        // Con la clave ocupada (FileShare.None): /agenda y /ajustes dan 200 con auto_snapshot_key_blocked y NO auto_snapshot_key_missing
+        using (new FileStream(keyFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var agendaBlockedRes = await admin.GetAsync("/agenda");
+            Assert.Equal(HttpStatusCode.OK, agendaBlockedRes.StatusCode);
+            var agendaBlockedHtml = WebUtility.HtmlDecode(await agendaBlockedRes.Content.ReadAsStringAsync());
+            Assert.Contains(blockedText, agendaBlockedHtml);
+            Assert.DoesNotContain(missingText, agendaBlockedHtml);
+
+            var ajustesBlockedRes = await admin.GetAsync("/ajustes");
+            Assert.Equal(HttpStatusCode.OK, ajustesBlockedRes.StatusCode);
+            var ajustesBlockedHtml = WebUtility.HtmlDecode(await ajustesBlockedRes.Content.ReadAsStringAsync());
+            Assert.Contains(blockedText, ajustesBlockedHtml);
+            Assert.DoesNotContain(missingText, ajustesBlockedHtml);
+        }
+
+        // Sin archivo: al revés (muestran auto_snapshot_key_missing y NO auto_snapshot_key_blocked)
+        File.Delete(keyFile);
+
+        var agendaMissingRes = await admin.GetAsync("/agenda");
+        Assert.Equal(HttpStatusCode.OK, agendaMissingRes.StatusCode);
+        var agendaMissingHtml = WebUtility.HtmlDecode(await agendaMissingRes.Content.ReadAsStringAsync());
+        Assert.Contains(missingText, agendaMissingHtml);
+        Assert.DoesNotContain(blockedText, agendaMissingHtml);
+
+        var ajustesMissingRes = await admin.GetAsync("/ajustes");
+        Assert.Equal(HttpStatusCode.OK, ajustesMissingRes.StatusCode);
+        var ajustesMissingHtml = WebUtility.HtmlDecode(await ajustesMissingRes.Content.ReadAsStringAsync());
+        Assert.Contains(missingText, ajustesMissingHtml);
+        Assert.DoesNotContain(blockedText, ajustesMissingHtml);
     }
 
     private static async Task<string> GetAjustesTokenAsync(HttpClient client)
