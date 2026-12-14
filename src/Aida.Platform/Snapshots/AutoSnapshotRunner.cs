@@ -32,6 +32,7 @@ public sealed class AutoSnapshotRunner
     private readonly IKeyProtector _protector;
     private readonly IReadOnlyDictionary<string, int> _armSchemaVersions;
     private readonly TimeProvider _time;
+    private readonly Action<string> _delete;
 
     /// <summary>Crea el ejecutor.</summary>
     /// <param name="store">El almacén de la configuración y la constancia.</param>
@@ -44,7 +45,27 @@ public sealed class AutoSnapshotRunner
     /// <param name="time">El reloj.</param>
     public AutoSnapshotRunner(AutoSnapshotStore store, SnapshotWriter writer, SnapshotKeyring keyring, AuditLog audit,
         ServerPaths paths, IKeyProtector protector, IReadOnlyDictionary<string, int> armSchemaVersions, TimeProvider time)
+        : this(store, writer, keyring, audit, paths, protector, armSchemaVersions, time, File.Delete)
     {
+    }
+
+    /// <summary>Crea el ejecutor eligiendo cómo se borran las copias viejas.</summary>
+    /// <param name="store">El almacén de la configuración y la constancia.</param>
+    /// <param name="writer">El escritor de copias.</param>
+    /// <param name="keyring">El llavero de la clave de las copias.</param>
+    /// <param name="audit">La auditoría.</param>
+    /// <param name="paths">Las rutas.</param>
+    /// <param name="protector">El protector de este equipo, para la verificación.</param>
+    /// <param name="armSchemaVersions">La versión de esquema que conoce este AIDA de cada brazo.</param>
+    /// <param name="time">El reloj.</param>
+    /// <param name="delete">Cómo se borra un archivo, por su ruta completa.</param>
+    /// <remarks>Existe porque en Linux no hay forma de que un borrado falle sin que falle también la escritura, y ese fallo hay
+    /// que poder probarlo.</remarks>
+    internal AutoSnapshotRunner(AutoSnapshotStore store, SnapshotWriter writer, SnapshotKeyring keyring, AuditLog audit,
+        ServerPaths paths, IKeyProtector protector, IReadOnlyDictionary<string, int> armSchemaVersions, TimeProvider time,
+        Action<string> delete)
+    {
+        _delete = delete ?? throw new ArgumentNullException(nameof(delete));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _keyring = keyring ?? throw new ArgumentNullException(nameof(keyring));
@@ -116,8 +137,10 @@ public sealed class AutoSnapshotRunner
             Verify(temporary, secret);
             File.Move(temporary, final);
             temporary = null;
-            Prune(settings.Folder, settings.Keep);
-            return Succeed(started, trigger, actor, workstation, Path.GetFileName(final), bytes);
+
+            // Desde aquí la copia es buena: lo que no se pueda borrar se anota, pero no la convierte en fallida (ADR 0043).
+            var leftover = Prune(settings.Folder, settings.Keep);
+            return Succeed(started, trigger, actor, workstation, Path.GetFileName(final), bytes, leftover);
         }
         catch (Exception failure) when (failure is AutoSnapshotException or SnapshotException or IOException or UnauthorizedAccessException)
         {
@@ -190,28 +213,39 @@ public sealed class AutoSnapshotRunner
         }
     }
 
-    private void Prune(string folder, int keep)
+    /// <summary>Reparte las copias viejas, sin que un fallo estropee la copia nueva.</summary>
+    /// <returns>Lo que va a la auditoría: <see langword="null"/> si no quedó ninguna, cuántas quedaron, o <c>unknown</c> si no se
+    /// pudo ni leer la carpeta.</returns>
+    private string? Prune(string folder, int keep)
     {
         try
         {
-            AutoSnapshotFiles.Prune(folder, keep);
+            var leftover = AutoSnapshotFiles.Prune(folder, keep, _delete);
+            return leftover == 0 ? null : leftover.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new AutoSnapshotException(AutoSnapshotError.WriteFailed, exception);
+            return "unknown";
         }
     }
 
-    private AutoSnapshotRun Succeed(DateTimeOffset started, string trigger, Actor actor, string workstation, string file, long bytes)
+    private AutoSnapshotRun Succeed(DateTimeOffset started, string trigger, Actor actor, string workstation, string file, long bytes,
+        string? leftover)
     {
         var finished = _time.GetLocalNow();
         var id = _store.AddRun(started, finished, true, file, bytes, null, trigger, actor.Id);
-        _audit.Record(AuditKind.AutoSnapshotCreated, actor, workstation, new Dictionary<string, string>(StringComparer.Ordinal)
+        var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["file"] = file,
             ["bytes"] = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["trigger"] = trigger,
-        });
+        };
+        if (leftover is not null)
+        {
+            data["leftover"] = leftover;
+        }
+
+        _audit.Record(AuditKind.AutoSnapshotCreated, actor, workstation, data);
         return new AutoSnapshotRun(id, started, finished, true, file, bytes, null, trigger, actor.Id);
     }
 

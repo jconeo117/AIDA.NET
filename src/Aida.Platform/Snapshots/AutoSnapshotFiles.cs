@@ -31,9 +31,11 @@ internal static class AutoSnapshotFiles
     /// <summary>Borra las copias automáticas que pasan de las que se guardan, empezando por las más viejas.</summary>
     /// <param name="folder">La carpeta de las copias.</param>
     /// <param name="keep">Cuántas se guardan.</param>
-    /// <remarks>Ordena por nombre de mayor a menor, y borra desde la posición <paramref name="keep"/>. Ningún otro archivo de la
-    /// carpeta se toca, ni los temporales de un intento en curso.</remarks>
-    internal static void Prune(string folder, int keep)
+    /// <param name="delete">Cómo se borra un archivo, por su ruta completa.</param>
+    /// <returns>Cuántas copias viejas no se dejaron borrar; 0 si se borraron todas las que sobraban.</returns>
+    /// <remarks>Intenta cada una por separado: una ocupada por otro programa no impide borrar las demás. Las que quedan se
+    /// vuelven a intentar con la copia siguiente, porque siguen sobrando.</remarks>
+    internal static int Prune(string folder, int keep, Action<string> delete)
     {
         var copies = Directory.EnumerateFiles(folder)
             .Select(Path.GetFileName)
@@ -41,9 +43,19 @@ internal static class AutoSnapshotFiles
             .Order(StringComparer.Ordinal)
             .Reverse()
             .ToList();
+        var leftover = 0;
         foreach (var old in copies.Skip(keep))
         {
-            File.Delete(Path.Combine(folder, old!));
+            try
+            {
+                delete(Path.Combine(folder, old!));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                leftover++;
+            }
         }
+
+        return leftover;
     }
 }
