@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace Aida.Platform.Snapshots;
 
-/// <summary>Descifra y verifica la copia por trozos mientras se lee.</summary>
+/// <summary>Descifra y verifica la copia por trozos mientras se lee: AIDACOPIA2 con la frase, o AIDACOPIA3 con la frase de recuperación o con la clave de la copia.</summary>
 /// <remarks>
 /// <para>Cada error de la copia sale como <see cref="SnapshotException"/> con su motivo (ADR 0036). Un trozo que no
 /// verifica en el primer lugar es la frase equivocada; en cualquier otro, la copia está manipulada o dañada. Por eso
@@ -15,7 +15,7 @@ internal sealed class ChunkDecryptingStream : Stream
 {
     private readonly Stream _input;
     private readonly long _maxBytes;
-    private readonly byte[] _header = new byte[SnapshotFormat.HeaderLength];
+    private readonly byte[] _header;
     private readonly AesGcm _aes;
     private byte[] _plain = [];
     private int _position;
@@ -24,40 +24,45 @@ internal sealed class ChunkDecryptingStream : Stream
     private bool _lastSeen;
     private bool _disposed;
 
-    /// <summary>Lee la cabecera y deriva la clave.</summary>
+    /// <summary>Lee la cabecera y deriva la clave desde la frase: la de la copia manual, o la de recuperación.</summary>
     /// <param name="input">De dónde se lee. No se cierra.</param>
-    /// <param name="passphrase">La frase de la copia.</param>
+    /// <param name="passphrase">La frase de la copia; en AIDACOPIA3, la frase de recuperación.</param>
     /// <param name="maxBytes">El tope de contenido en claro.</param>
     /// <exception cref="SnapshotException"><see cref="SnapshotError.BadFile"/> si la cabecera es corta, la magia no
-    /// coincide o las iteraciones están fuera de su rango. Ese rango evita que un archivo fabricado pida 2³² iteraciones.</exception>
+    /// coincide o las iteraciones están fuera de su rango. Ese rango evita que un archivo fabricado pida 2³² iteraciones.
+    /// <see cref="SnapshotError.BadPassphrase"/> si es AIDACOPIA3 y la frase no tiene la forma de una frase de recuperación.</exception>
     internal ChunkDecryptingStream(Stream input, string passphrase, long maxBytes = SnapshotFormat.MaxBytes)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(passphrase);
         _input = input;
         _maxBytes = maxBytes;
-        ReadExactlyOrBadFile(_header);
-        if (!_header.AsSpan(0, SnapshotFormat.Magic.Length).SequenceEqual(SnapshotFormat.Magic))
+        _header = ReadHeader();
+        _aes = SnapshotFormat.IsRecoverable(_header)
+            ? ChunkKeys.FromPhrase(passphrase, SnapshotFormat.Salt(_header), (int)SnapshotFormat.IterationsOf(_header), SnapshotFormat.FileSalt(_header))
+            : ChunkKeys.Passphrase(passphrase, SnapshotFormat.Salt(_header), (int)SnapshotFormat.IterationsOf(_header));
+    }
+
+    /// <summary>Lee la cabecera y deriva la clave desde la clave de la copia: lo usa la verificación, que no tiene la frase.</summary>
+    /// <param name="input">De dónde se lee. No se cierra.</param>
+    /// <param name="snapshotKey">La clave de la copia; quien llama la borra.</param>
+    /// <param name="maxBytes">El tope de contenido en claro.</param>
+    /// <exception cref="SnapshotException"><see cref="SnapshotError.BadFile"/> si la cabecera no es de AIDACOPIA3, o no cuadra como
+    /// antes. Una copia manual de AIDACOPIA2 no se verifica con una clave de copia: no la tiene.</exception>
+    /// <remarks>Quien verifica una copia automática ya tiene la clave del equipo, y no debe pedir la frase de nuevo: la verificación
+    /// ocurre sin que nadie escriba nada (ADR 0043).</remarks>
+    internal ChunkDecryptingStream(Stream input, ReadOnlySpan<byte> snapshotKey, long maxBytes = SnapshotFormat.MaxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        _input = input;
+        _maxBytes = maxBytes;
+        _header = ReadHeader();
+        if (!SnapshotFormat.IsRecoverable(_header))
         {
             throw new SnapshotException(SnapshotError.BadFile);
         }
 
-        var salt = _header.AsSpan(SnapshotFormat.Magic.Length, SnapshotFormat.SaltLength);
-        var iterations = BinaryPrimitives.ReadUInt32BigEndian(_header.AsSpan(SnapshotFormat.HeaderLength - 4));
-        if (iterations < SnapshotFormat.Iterations || iterations > SnapshotFormat.MaxIterations)
-        {
-            throw new SnapshotException(SnapshotError.BadFile);
-        }
-
-        var key = SnapshotFormat.DeriveKey(passphrase, salt, (int)iterations);
-        try
-        {
-            _aes = new AesGcm(key, SnapshotFormat.TagLength);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
-        }
+        _aes = ChunkKeys.FromSnapshotKey(snapshotKey, SnapshotFormat.FileSalt(_header));
     }
 
     /// <inheritdoc/>
@@ -133,6 +138,30 @@ internal sealed class ChunkDecryptingStream : Stream
         }
 
         base.Dispose(disposing);
+    }
+
+    /// <summary>Lee la magia y, según sea, el resto de la cabecera; comprueba las iteraciones antes de derivar nada.</summary>
+    /// <returns>La cabecera entera, de 31 bytes (AIDACOPIA2) o de 47 (AIDACOPIA3).</returns>
+    private byte[] ReadHeader()
+    {
+        Span<byte> magic = stackalloc byte[SnapshotFormat.MagicLength];
+        ReadExactlyOrBadFile(magic);
+        var recoverable = magic.SequenceEqual(SnapshotFormat.RecoverableMagic);
+        if (!recoverable && !magic.SequenceEqual(SnapshotFormat.Magic))
+        {
+            throw new SnapshotException(SnapshotError.BadFile);
+        }
+
+        var header = new byte[recoverable ? SnapshotFormat.RecoverableHeaderLength : SnapshotFormat.HeaderLength];
+        magic.CopyTo(header);
+        ReadExactlyOrBadFile(header.AsSpan(SnapshotFormat.MagicLength));
+        var iterations = SnapshotFormat.IterationsOf(header);
+        if (iterations < SnapshotFormat.Iterations || iterations > SnapshotFormat.MaxIterations)
+        {
+            throw new SnapshotException(SnapshotError.BadFile);
+        }
+
+        return header;
     }
 
     private void ReadChunk()

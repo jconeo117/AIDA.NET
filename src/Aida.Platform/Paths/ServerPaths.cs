@@ -60,6 +60,10 @@ public sealed class ServerPaths
     /// <summary>La ruta del archivo de la clave del equipo.</summary>
     public string MachineKeyFile => Path.Combine(DataDirectory, "keys", "machine.key");
 
+    /// <summary>La ruta de la clave de las copias automáticas, envuelta con la protección de este equipo.</summary>
+    /// <remarks>Es la única clave de copias que el equipo guarda: ni la frase de recuperación ni la clave maestra se escriben nunca (ADR 0043).</remarks>
+    public string SnapshotKeyFile => Path.Combine(DataDirectory, "keys", "snapshot.key");
+
     private static string Absolute(string path, string name)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))

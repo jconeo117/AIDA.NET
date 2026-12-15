@@ -1,6 +1,7 @@
 @page "/ajustes"
 @attribute [Authorize(Policy = PlatformPermission.CreateSnapshot)]
 @inject ShellWording Text
+@using Aida.Web.Components.Snapshots
 
 <PageTitle>@Text["title_settings"]</PageTitle>
 <h1>@Text["title_settings"]</h1>
@@ -21,9 +22,14 @@
     </form>
 </section>
 
+<AutoSnapshotPanel Message="Auto" />
+
 <a href="/">@Text["back_label"]</a>
 
 @code {
     [SupplyParameterFromQuery(Name = "error")]
     private string? Error { get; set; }
+
+    [SupplyParameterFromQuery(Name = "auto")]
+    private string? Auto { get; set; }
 }

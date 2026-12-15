@@ -66,7 +66,29 @@ public static class AidaWebApp
         builder.Services.AddSingleton(_ => KeyProtectors.ForHost(builder.Environment.IsDevelopment()));
         builder.Services.AddSingleton(provider => MachineKey.OpenOrCreate(paths.MachineKeyFile, provider.GetRequiredService<IKeyProtector>()));
         builder.Services.AddSingleton(provider => new SnapshotWriter(provider.GetRequiredService<PlatformDatabase>(), provider.GetRequiredService<MachineKey>(), paths, provider.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(provider => new SnapshotStager(paths, provider.GetRequiredService<IKeyProtector>(), new Dictionary<string, int>(StringComparer.Ordinal) { [AgendaDeclarations.ArmId] = AgendaDeclarations.SchemaVersion }));
+        var armSchemaVersions = new Dictionary<string, int>(StringComparer.Ordinal) { [AgendaDeclarations.ArmId] = AgendaDeclarations.SchemaVersion };
+        builder.Services.AddSingleton(provider => new SnapshotStager(paths, provider.GetRequiredService<IKeyProtector>(), armSchemaVersions));
+        builder.Services.AddSingleton(provider => new AutoSnapshotStore(provider.GetRequiredService<PlatformDatabase>()));
+        builder.Services.AddSingleton(provider => new SnapshotKeyring(paths, provider.GetRequiredService<IKeyProtector>()));
+        builder.Services.AddSingleton(provider => new AutoSnapshotSetup(
+            provider.GetRequiredService<AutoSnapshotStore>(),
+            provider.GetRequiredService<SnapshotKeyring>(),
+            provider.GetRequiredService<AuditLog>(),
+            provider.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(provider => new AutoSnapshotRunner(
+            provider.GetRequiredService<AutoSnapshotStore>(),
+            provider.GetRequiredService<SnapshotWriter>(),
+            provider.GetRequiredService<SnapshotKeyring>(),
+            provider.GetRequiredService<AuditLog>(),
+            paths,
+            provider.GetRequiredService<IKeyProtector>(),
+            armSchemaVersions,
+            provider.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<Func<AutoSnapshotRunner>>(provider => () => provider.GetRequiredService<AutoSnapshotRunner>());
+        builder.Services.AddHostedService(provider => new AutoSnapshotHost(
+            provider.GetRequiredService<Func<AutoSnapshotRunner>>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<AutoSnapshotHost>>()));
         builder.Services.AddSingleton(provider => new RestoreNotice(paths, provider.GetRequiredService<AuditLog>()));
         builder.Services.AddSingleton(_ => AgendaManifest.Load(Path.Combine(agendaPack, "arm.yaml")));
         builder.Services.AddSingleton(_ => AgendaWording.Load(Path.Combine(agendaPack, "ui.yaml")));
@@ -159,6 +181,7 @@ public static class AidaWebApp
             return Results.Redirect("/entrar");
         }).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
         app.MapSnapshotEndpoints();
+        app.MapAutoSnapshotEndpoints();
         return app;
     }
 

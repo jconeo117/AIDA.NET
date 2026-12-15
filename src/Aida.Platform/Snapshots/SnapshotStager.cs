@@ -1,5 +1,3 @@
-using System.Formats.Tar;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Aida.Platform.Keys;
@@ -52,7 +50,7 @@ public sealed class SnapshotStager
             Directory.CreateDirectory(staging);
             try
             {
-                var manifest = Extract(file, passphrase, staging);
+                var manifest = ReadCopy(file, passphrase, staging);
                 StagedDatabase.Check(Path.Combine(staging, SnapshotEntries.Database), _armSchemaVersions);
                 File.WriteAllBytes(Path.Combine(staging, "notice.json"), SnapshotManifest.Serialize(manifest));
                 if (Directory.Exists(_paths.RestoreStagingDirectory))
@@ -75,83 +73,10 @@ public sealed class SnapshotStager
         }
     }
 
-    private IReadOnlyDictionary<string, string> Extract(Stream file, string passphrase, string staging)
+    private IReadOnlyDictionary<string, string> ReadCopy(Stream file, string passphrase, string staging)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        IReadOnlyDictionary<string, string>? manifest = null;
         using var decrypting = new ChunkDecryptingStream(file, passphrase);
-        using var tar = new TarReader(decrypting, leaveOpen: true);
-        while (tar.GetNextEntry() is { } entry)
-        {
-            if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
-            {
-                throw new SnapshotException(SnapshotError.UnsafePath);
-            }
-
-            if (!SnapshotEntries.IsAllowed(entry.Name) || !names.Add(entry.Name))
-            {
-                throw new SnapshotException(SnapshotError.UnsafePath);
-            }
-
-            if (names.Count == 1 && entry.Name != SnapshotEntries.Manifest)
-            {
-                throw new SnapshotException(SnapshotError.BadFile);
-            }
-
-            if (entry.Name == SnapshotEntries.Manifest)
-            {
-                manifest = SnapshotManifest.ReadEntry(entry);
-            }
-            else
-            {
-                Save(entry, staging);
-            }
-        }
-
-        decrypting.CopyTo(Stream.Null);
-        if (manifest is null || !names.Contains(SnapshotEntries.Database) || !names.Contains(SnapshotEntries.Key))
-        {
-            throw new SnapshotException(SnapshotError.BadFile);
-        }
-
-        return manifest["files"] == (names.Count - 1).ToString(CultureInfo.InvariantCulture)
-            ? manifest
-            : throw new SnapshotException(SnapshotError.BadFile);
-    }
-
-    private void Save(TarEntry entry, string staging)
-    {
-        if (entry.Name == SnapshotEntries.Key)
-        {
-            SaveKey(entry, staging);
-            return;
-        }
-
-        var target = entry.Name == SnapshotEntries.Database
-            ? Path.Combine(staging, SnapshotEntries.Database)
-            : Path.Combine(staging, entry.Name);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
-        entry.DataStream?.CopyTo(output);
-    }
-
-    private void SaveKey(TarEntry entry, string staging)
-    {
-        if (entry.Length != MachineKey.Length || entry.DataStream is null)
-        {
-            throw new SnapshotException(SnapshotError.BadFile);
-        }
-
-        var raw = new byte[MachineKey.Length];
-        try
-        {
-            entry.DataStream.ReadExactly(raw);
-            MachineKey.WriteNew(Path.Combine(staging, "keys", "machine.key"), raw, _protector);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(raw);
-        }
+        return SnapshotReader.Read(decrypting, staging, _protector);
     }
 
     private static void Discard(string staging)

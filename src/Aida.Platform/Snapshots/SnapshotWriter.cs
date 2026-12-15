@@ -34,7 +34,7 @@ public sealed class SnapshotWriter
         _time = time ?? throw new ArgumentNullException(nameof(time));
     }
 
-    /// <summary>Escribe la copia cifrada.</summary>
+    /// <summary>Escribe la copia cifrada con la frase de la copia manual (AIDACOPIA2).</summary>
     /// <param name="output">Adónde se escribe. No se cierra.</param>
     /// <param name="passphrase">La frase, de 12 caracteres o más.</param>
     /// <returns>Cuántos archivos lleva, sin contar el manifiesto.</returns>
@@ -49,6 +49,47 @@ public sealed class SnapshotWriter
             throw new SnapshotException(SnapshotError.Weak);
         }
 
+        var staged = Stage();
+        try
+        {
+            using var cipher = new ChunkEncryptingStream(output, passphrase);
+            return Archive(cipher, staged);
+        }
+        finally
+        {
+            DeleteCopy(staged.Copy);
+        }
+    }
+
+    /// <summary>Escribe la copia cifrada con la clave de la copia automática (AIDACOPIA3), una clave por archivo.</summary>
+    /// <param name="output">Adónde se escribe. No se cierra.</param>
+    /// <param name="snapshotKey">La clave de la copia; quien llama la borra.</param>
+    /// <param name="installSalt">La sal de la instalación, que la cabecera guarda.</param>
+    /// <param name="iterations">Las iteraciones con las que se hizo la clave de la copia.</param>
+    /// <returns>Cuántos archivos lleva, sin contar el manifiesto.</returns>
+    /// <exception cref="SnapshotException"><see cref="SnapshotError.TooLarge"/> si pasa de 1 GiB.</exception>
+    /// <remarks>Lo llama solo la copia automática. Su cuerpo es el de <see cref="Write"/>: solo cambia quién cifra, así que las dos
+    /// copias contienen exactamente lo mismo y la copia manual de N011 no cambia de comportamiento.</remarks>
+    internal int WriteRecoverable(Stream output, ReadOnlySpan<byte> snapshotKey, ReadOnlySpan<byte> installSalt, int iterations)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        var staged = Stage();
+        try
+        {
+            using var cipher = new ChunkEncryptingStream(output, snapshotKey, installSalt, iterations);
+            return Archive(cipher, staged);
+        }
+        finally
+        {
+            DeleteCopy(staged.Copy);
+        }
+    }
+
+    /// <summary>Hace la copia coherente de la base y revisa el tamaño, antes de que salga ningún byte al archivo.</summary>
+    /// <returns>La copia de la base y los archivos de configuración que entran.</returns>
+    /// <remarks>El tamaño se mira antes de cifrar: pasarse del tope no deja un archivo a medias en la carpeta de las copias.</remarks>
+    private Staged Stage()
+    {
         Directory.CreateDirectory(_paths.TemporaryDirectory);
         var copy = Path.Combine(_paths.TemporaryDirectory, $"{RandomNumberGenerator.GetHexString(32, lowercase: true)}.db");
         try
@@ -61,27 +102,37 @@ public sealed class SnapshotWriter
                 throw new SnapshotException(SnapshotError.TooLarge);
             }
 
-            var files = 2 + configFiles.Count;
-            using var tar = new TarWriter(new ChunkEncryptingStream(output, passphrase), TarEntryFormat.Ustar);
-            WriteManifest(tar, files);
-            using (var database = File.OpenRead(copy))
-            {
-                Add(tar, SnapshotEntries.Database, database);
-            }
-
-            WriteKey(tar);
-            foreach (var path in configFiles)
-            {
-                using var data = File.OpenRead(path);
-                Add(tar, SnapshotEntries.ConfigPrefix + new FileInfo(path).Name, data);
-            }
-
-            return files;
+            return new Staged(copy, configFiles);
         }
-        finally
+        catch
         {
             DeleteCopy(copy);
+            throw;
         }
+    }
+
+    /// <summary>Escribe el tar de la copia, con su manifiesto, en el flujo cifrador que recibe.</summary>
+    /// <param name="cipher">El flujo que cifra. Quien lo crea lo cierra: así el último trozo sale después del tar.</param>
+    /// <param name="staged">La base copiada y los archivos de configuración.</param>
+    /// <returns>Cuántos archivos lleva, sin contar el manifiesto.</returns>
+    private int Archive(Stream cipher, Staged staged)
+    {
+        var files = 2 + staged.ConfigFiles.Count;
+        using var tar = new TarWriter(cipher, TarEntryFormat.Ustar, leaveOpen: true);
+        WriteManifest(tar, files);
+        using (var database = File.OpenRead(staged.Copy))
+        {
+            Add(tar, SnapshotEntries.Database, database);
+        }
+
+        WriteKey(tar);
+        foreach (var path in staged.ConfigFiles)
+        {
+            using var data = File.OpenRead(path);
+            Add(tar, SnapshotEntries.ConfigPrefix + new FileInfo(path).Name, data);
+        }
+
+        return files;
     }
 
     private void CopyDatabase(string destinationFile)
@@ -135,6 +186,11 @@ public sealed class SnapshotWriter
 
     private static void Add(TarWriter tar, string name, Stream data) =>
         tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
+
+    /// <summary>Lo que la copia necesita de la base y de la configuración, ya comprobado en tamaño.</summary>
+    /// <param name="Copy">La copia de la base, en la carpeta de paso.</param>
+    /// <param name="ConfigFiles">Los archivos de configuración que entran, en orden.</param>
+    private sealed record Staged(string Copy, IReadOnlyList<string> ConfigFiles);
 
     private static void DeleteCopy(string copy)
     {

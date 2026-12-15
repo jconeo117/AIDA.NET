@@ -167,7 +167,7 @@ public sealed class RecordNoteStoreTests : IDisposable
     }
 
     [Fact]
-    public void Una_base_en_la_version_4_sube_a_la_6_sin_tocar_records()
+    public void Una_base_en_la_version_4_sube_a_la_7_sin_tocar_records()
     {
         var v4Path = Path.Combine(_dir, "v4.db");
         using (var conn = new SqliteConnection($"Data Source={v4Path};Pooling=False"))
@@ -193,7 +193,7 @@ public sealed class RecordNoteStoreTests : IDisposable
         {
             using var ver = conn.CreateCommand();
             ver.CommandText = "PRAGMA user_version;";
-            Assert.Equal(6L, (long)ver.ExecuteScalar()!);
+            Assert.Equal(7L, (long)ver.ExecuteScalar()!);
 
             using var rec = conn.CreateCommand();
             rec.CommandText = "SELECT content_hash FROM records WHERE id = 7;";

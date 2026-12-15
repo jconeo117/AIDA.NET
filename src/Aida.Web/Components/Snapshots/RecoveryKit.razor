@@ -1,0 +1,43 @@
+@using System.Globalization
+@using Aida.Platform.Wording
+@inject ShellWording Text
+
+<section class="recovery-kit">
+    <h1>@Text["kit_title"]</h1>
+    <p>@string.Format(CultureInfo.CurrentCulture, Text["kit_generated"], At.ToString("g", CultureInfo.CurrentCulture))</p>
+    <p class="phrase">
+        @foreach (var group in Phrase.Split('-'))
+        {
+            <span>@group</span>
+        }
+    </p>
+    <p>@Text["kit_steps"]</p>
+    <table>
+        <tr><th>@Text["kit_custody"]</th><td>______________________________</td></tr>
+        <tr><th>@Text["kit_signature"]</th><td>______________________________</td></tr>
+        <tr><th>@Text["kit_date"]</th><td>______________________________</td></tr>
+    </table>
+    <p><small>@Text["kit_footer"]</small></p>
+</section>
+
+<button type="button" onclick="window.print()">@Text["kit_print"]</button>
+
+<style>
+    .phrase { font-family: monospace; font-size: 2rem; letter-spacing: 0.1em; }
+    .phrase span { margin-right: 0.6em; }
+    @@media print {
+        body * { visibility: hidden; }
+        .recovery-kit, .recovery-kit * { visibility: visible; }
+        .recovery-kit { position: absolute; left: 0; top: 0; width: 100%; }
+    }
+</style>
+
+@code {
+    /// <summary>La frase recién generada, con sus grupos. Se pinta una vez y no se guarda en ningún sitio.</summary>
+    [Parameter, EditorRequired]
+    public string Phrase { get; set; } = string.Empty;
+
+    /// <summary>Cuándo se generó: la hoja la lleva para que la custodia sepa qué frase es.</summary>
+    [Parameter]
+    public DateTimeOffset At { get; set; }
+}
