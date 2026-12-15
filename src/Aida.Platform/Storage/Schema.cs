@@ -8,7 +8,7 @@ namespace Aida.Platform.Storage;
 /// mal leído es peor que no leerlo (<c>persistence.py:33-35</c> de la 0.1 lo dice del guardado).</remarks>
 internal static class Schema
 {
-    internal const int Version = 7;
+    internal const int Version = 8;
 
     private const string _version1 = """
         CREATE TABLE users (
@@ -126,7 +126,22 @@ internal static class Schema
         CREATE INDEX auto_snapshot_runs_started ON auto_snapshot_runs(started_at);
         """;
 
-    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5, _version6, _version7];
+    private const string _version8 = """
+        ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));
+        UPDATE users SET must_change_password = 1;
+        ALTER TABLE auto_snapshot ADD COLUMN recovery_check BLOB;
+        CREATE TABLE access_recoveries (
+            id INTEGER PRIMARY KEY,
+            recovered_at TEXT NOT NULL,
+            user INTEGER NOT NULL REFERENCES users(id),
+            mode TEXT NOT NULL CHECK (mode IN ('reset', 'created')),
+            seen_at TEXT,
+            seen_by INTEGER REFERENCES users(id),
+            CHECK ((seen_at IS NULL) = (seen_by IS NULL))
+        ) STRICT;
+        """;
+
+    private static readonly ImmutableArray<string> _steps = [_version1, _version2, _version3, _version4, _version5, _version6, _version7, _version8];
 
     internal static void Apply(SqliteConnection connection)
     {

@@ -12,7 +12,7 @@ namespace Aida.Web;
 /// La cookie dice qué sesión es; el estado lo dice <see cref="SessionTracker"/>, que puede haberla bloqueado o
 /// cerrado. Solo cuentan como actividad las páginas y los formularios, nunca los archivos estáticos: si contaran, una
 /// pestaña abierta impediría bloquear (<c>shell.py:238-243</c> de la 0.1). Sin ningún usuario, todo lleva a crear el
-/// primero.
+/// primero. Con una contraseña temporal, las páginas llevan a cambiarla y lo demás no ve al usuario (ADR 0044).
 /// </remarks>
 internal sealed class SessionGate
 {
@@ -49,6 +49,16 @@ internal sealed class SessionGate
             {
                 http.Response.Redirect("/bloqueado");
                 return;
+            }
+            else if (view is { Status: SessionStatus.Active, User.MustChangePassword: true }
+                && !path.StartsWithSegments("/mi-contrasena") && !path.StartsWithSegments("/Error"))
+            {
+                // Sin usuario en la petición: para todo lo que no es una página, es como una sesión bloqueada (ADR 0044).
+                if (page)
+                {
+                    http.Response.Redirect("/mi-contrasena");
+                    return;
+                }
             }
             else if (view.Status == SessionStatus.Active)
             {

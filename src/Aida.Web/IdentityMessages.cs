@@ -28,6 +28,7 @@ internal static class IdentityMessages
         IdentityError.LastAdministrator => text["identity_last_administrator"],
         IdentityError.AlreadyInitialized => text["identity_already_initialized"],
         IdentityError.RegistrationFormat => text["identity_registration_format"],
+        IdentityError.SamePassword => text["identity_same_password"],
         _ => throw new ArgumentOutOfRangeException(nameof(exception), exception.Error, "error de identidad sin texto"),
     };
 }

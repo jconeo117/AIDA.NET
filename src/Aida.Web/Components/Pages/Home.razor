@@ -18,6 +18,7 @@
 @if (_user is not null)
 {
     <a href="/agenda">@Agenda["title"]</a>
+    <a href="/mi-contrasena">@Text["password_link"]</a>
 }
 <form method="post" action="/salir"><AntiforgeryToken /><button type="submit">@Text["exit_label"]</button></form>
 

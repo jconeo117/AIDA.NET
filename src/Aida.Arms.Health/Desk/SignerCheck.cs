@@ -3,10 +3,10 @@ using Aida.Platform.Identity;
 
 namespace Aida.Arms.Health.Desk;
 
-/// <summary>Comprueba si quien firma puede firmar ahora: tiene registro profesional y la contraseña es la de su sesión.</summary>
+/// <summary>Comprueba si quien firma puede firmar ahora: tiene registro profesional, una contraseña que eligió y la escribe.</summary>
 /// <remarks>
-/// <para>El registro va antes que la contraseña: sin él no se firma de todos modos, y así no se gasta un intento de la
-/// contraseña. La cuenta se relee de la base porque el registro se pudo anotar después de entrar: con la cuenta de la sesión
+/// <para>El registro y la contraseña temporal van antes que la contraseña: sin ellos no se firma de todos modos, y así no se gasta
+/// un intento. Una contraseña temporal la puso otra persona, así que no puede firmar por quien la tiene (ADR 0044). La cuenta se relee de la base porque el registro se pudo anotar después de entrar: con la cuenta de la sesión
 /// de antes, la firma saldría sin registro aunque ya lo tuviera.</para>
 /// <para>La contraseña se verifica contra la cuenta de la sesión y no contra cualquiera: firmar en el puesto de otro con la
 /// sesión propia no pasa aquí (ADR 0039).</para>
@@ -18,8 +18,8 @@ internal static class SignerCheck
     /// <param name="user">La cuenta de la sesión.</param>
     /// <param name="password">La contraseña escrita.</param>
     /// <param name="signer">La cuenta releída de la base, con su registro de hoy.</param>
-    /// <returns><c>bad_password</c> si la cuenta ya no existe, <c>missing_registration</c>, <c>wait</c> o <c>bad_password</c>, en
-    /// ese orden; o <see langword="null"/> si puede firmar.</returns>
+    /// <returns><c>bad_password</c> si la cuenta ya no existe, <c>missing_registration</c>, <c>temporary_password</c>, <c>wait</c> o
+    /// <c>bad_password</c>, en ese orden; o <see langword="null"/> si puede firmar.</returns>
     internal static ToolResult? Ready(UserStore users, UserAccount user, string password, out UserAccount signer)
     {
         signer = user;
@@ -32,6 +32,11 @@ internal static class SignerCheck
         if (string.IsNullOrWhiteSpace(fresh.ProfessionalRegistration))
         {
             return ToolResult.Rejected("missing_registration");
+        }
+
+        if (fresh.MustChangePassword)
+        {
+            return ToolResult.Rejected("temporary_password");
         }
 
         return Verify(users, user, password);

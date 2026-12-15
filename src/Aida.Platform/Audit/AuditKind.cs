@@ -35,6 +35,10 @@ public sealed partial record AuditKind
     /// <summary>Un administrador puso una contraseña nueva a un usuario.</summary>
     public static AuditKind PasswordReset { get; } = new("password_reset");
 
+    /// <summary>Alguien cambió su propia contraseña.</summary>
+    /// <remarks>Lleva si la anterior era temporal: es lo que dice desde cuándo la contraseña es solo de su dueño (ADR 0044).</remarks>
+    public static AuditKind PasswordChanged { get; } = new("password_changed");
+
     /// <summary>Se hizo una copia de la instalación, y quién la descargó.</summary>
     public static AuditKind SnapshotCreated { get; } = new("snapshot_created");
 
@@ -70,9 +74,9 @@ public sealed partial record AuditKind
     /// <remarks>No se reparte ninguna copia vieja tras un fallo: la auditoría dice por qué no hay copia nueva.</remarks>
     public static AuditKind AutoSnapshotFailed { get; } = new("auto_snapshot_failed");
 
-    /// <summary>Las clases de la plataforma: las de N007, las de la copia de seguridad (N011), las de los documentos (N016), el registro profesional (N018) y las copias automáticas (N021).</summary>
+    /// <summary>Las clases de la plataforma: las de N007, las de la copia de seguridad (N011), las de los documentos (N016), el registro profesional (N018), las copias automáticas (N021) y la contraseña propia (N022).</summary>
     public static IReadOnlyList<AuditKind> Platform { get; } =
-        [SessionOpened, SessionClosed, Locked, Unlocked, UserCreated, UserDisabled, PasswordReset, SnapshotCreated, SnapshotRestored, RecordsListed, RecordViewed, UserRegistrationChanged,
+        [SessionOpened, SessionClosed, Locked, Unlocked, UserCreated, UserDisabled, PasswordReset, PasswordChanged, SnapshotCreated, SnapshotRestored, RecordsListed, RecordViewed, UserRegistrationChanged,
             AutoSnapshotConfigured, AutoSnapshotPhraseSet, AutoSnapshotCreated, AutoSnapshotFailed];
 
     /// <summary>El nombre que se escribe en el campo <c>kind</c> de la línea.</summary>

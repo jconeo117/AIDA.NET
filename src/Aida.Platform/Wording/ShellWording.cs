@@ -27,6 +27,8 @@ public sealed class ShellWording
         "identity_missing", "identity_user_name_format", "identity_password_format", "identity_duplicate",
         "identity_unknown", "identity_bad_credentials", "identity_wait", "identity_role_unknown",
         "identity_forbidden", "identity_last_administrator", "identity_already_initialized", "identity_registration_format",
+        "identity_same_password", "password_title", "password_link", "password_temporary", "password_current", "password_new",
+        "password_change",
         "settings_label", "title_settings", "settings_lead", "back_label",
         "snapshot_title", "snapshot_text", "snapshot_pass", "snapshot_pass2", "snapshot_create", "snapshot_first_link",
         "snapshot_restore_text", "snapshot_file", "snapshot_restore_pass", "snapshot_restore", "snapshot_restored",

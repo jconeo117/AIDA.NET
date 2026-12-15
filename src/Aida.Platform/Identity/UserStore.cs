@@ -14,7 +14,6 @@ namespace Aida.Platform.Identity;
 /// </remarks>
 public sealed class UserStore
 {
-    private const string _columns = "id, user_name, display_name, role, active, professional_registration";
     private readonly PlatformDatabase _database;
     private readonly AuditLog _audit;
     private readonly RoleCatalog _roles;
@@ -59,7 +58,7 @@ public sealed class UserStore
     {
         using var connection = _database.Open();
         using var transaction = connection.BeginTransaction();
-        using (var exists = Command(connection, transaction, "SELECT EXISTS (SELECT 1 FROM users);"))
+        using (var exists = UserRows.Command(connection, transaction, "SELECT EXISTS (SELECT 1 FROM users);"))
         {
             if ((long)exists.ExecuteScalar()! == 1)
             {
@@ -67,8 +66,8 @@ public sealed class UserStore
             }
         }
 
-        var created = Insert(connection, transaction, userName, displayName, _roles.FirstAdministratorRole.Id, password);
-        _audit.Record(connection, transaction, AuditKind.UserCreated, created.Actor, workstation, Data(created));
+        var created = Insert(connection, transaction, userName, displayName, _roles.FirstAdministratorRole.Id, password, mustChange: false);
+        _audit.Record(connection, transaction, AuditKind.UserCreated, created.Actor, workstation, UserRows.AuditData(created));
         transaction.Commit();
         return created;
     }
@@ -87,8 +86,7 @@ public sealed class UserStore
             throw new IdentityException(IdentityError.Wait);
         }
 
-        var (account, stored) = FindByUserName(key);
-        var matches = _hasher.Verify(password, stored ?? _decoy);
+        var (account, stored) = FindByUserName(key);        var matches = _hasher.Verify(password, stored ?? _decoy);
         if (account is null || !account.Active || !matches)
         {
             throw new IdentityException(_throttle.Fail(key) ? IdentityError.Wait : IdentityError.BadCredentials);
@@ -110,15 +108,17 @@ public sealed class UserStore
     /// <param name="displayName">El nombre.</param>
     /// <param name="roleId">El rol.</param>
     /// <param name="password">La contraseña inicial.</param>
-    /// <returns>El usuario creado.</returns>
+    /// <returns>El usuario creado, con la contraseña temporal.</returns>
     /// <exception cref="IdentityException">Si quien lo pide no puede, o algún dato no vale.</exception>
+    /// <remarks>La contraseña la escribe quien administra, así que no puede ser la que firme: hasta que su dueño la cambie solo sirve
+    /// para entrar a cambiarla (ADR 0044).</remarks>
     public UserAccount Create(long actorId, string workstation, string userName, string displayName, string roleId, string password)
     {
         using var connection = _database.Open();
         using var transaction = connection.BeginTransaction();
         var actor = Manager(connection, transaction, actorId);
-        var created = Insert(connection, transaction, userName, displayName, roleId, password);
-        _audit.Record(connection, transaction, AuditKind.UserCreated, actor.Actor, workstation, Data(created));
+        var created = Insert(connection, transaction, userName, displayName, roleId, password, mustChange: true);
+        _audit.Record(connection, transaction, AuditKind.UserCreated, actor.Actor, workstation, UserRows.AuditData(created));
         transaction.Commit();
         return created;
     }
@@ -129,20 +129,66 @@ public sealed class UserStore
     /// <param name="userId">A quién.</param>
     /// <param name="password">La contraseña nueva.</param>
     /// <exception cref="IdentityException">Si quien lo pide no puede, el usuario no existe o la contraseña no vale.</exception>
+    /// <remarks>La nueva contraseña es temporal también si alguien se restablece la suya: la escribió quien administra, y esa es la
+    /// que no puede firmar (ADR 0044).</remarks>
     public void ResetPassword(long actorId, string workstation, long userId, string password)
     {
         CredentialRules.Password(password);
         using var connection = _database.Open();
         using var transaction = connection.BeginTransaction();
         var actor = Manager(connection, transaction, actorId);
-        var target = ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
-        using var update = Command(connection, transaction, "UPDATE users SET password = $password WHERE id = $id;");
-        update.Parameters.AddWithValue("$password", _hasher.Hash(password));
-        update.Parameters.AddWithValue("$id", userId);
-        update.ExecuteNonQuery();
-        _audit.Record(connection, transaction, AuditKind.PasswordReset, actor.Actor, workstation, Data(target));
+        var target = UserRows.ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
+        UserRows.SetPassword(connection, transaction, userId, _hasher.Hash(password), mustChangePassword: true);
+        _audit.Record(connection, transaction, AuditKind.PasswordReset, actor.Actor, workstation, UserRows.AuditData(target));
         transaction.Commit();
         _throttle.Succeed(target.UserName);
+    }
+
+    /// <summary>Cambia la contraseña propia, escribiendo la actual.</summary>
+    /// <param name="userId">Quién la cambia: la cuenta de la sesión.</param>
+    /// <param name="workstation">Desde qué puesto.</param>
+    /// <param name="current">La contraseña de ahora.</param>
+    /// <param name="password">La nueva.</param>
+    /// <returns>La cuenta, ya sin contraseña temporal.</returns>
+    /// <exception cref="IdentityException">Si la actual no es la suya (con la misma espera que al entrar), la nueva no tiene la
+    /// forma pedida o es igual a la actual.</exception>
+    /// <remarks>Es lo que hace que una firma sea de quien firma: desde este cambio, administración ya no conoce la contraseña
+    /// (ADR 0044). Si alguien la restableció mientras tanto, no se pisa: la actual ya no es la que se comprobó.</remarks>
+    public UserAccount ChangeOwnPassword(long userId, string workstation, string current, string password)
+    {
+        CredentialRules.Password(password);
+        using var connection = _database.Open();
+        var account = UserRows.ById(connection, null, userId) is { Active: true } found ? found : throw new IdentityException(IdentityError.Unknown);
+        var seen = UserRows.StoredPassword(connection, null, userId) ?? throw new IdentityException(IdentityError.Unknown);
+        if (_throttle.Wait(account.UserName) > TimeSpan.Zero)
+        {
+            throw new IdentityException(IdentityError.Wait);
+        }
+
+        if (!_hasher.Verify(current, seen))
+        {
+            throw new IdentityException(_throttle.Fail(account.UserName) ? IdentityError.Wait : IdentityError.BadCredentials);
+        }
+
+        if (string.Equals(current, password, StringComparison.Ordinal))
+        {
+            throw new IdentityException(IdentityError.SamePassword);
+        }
+
+        // La huella nueva se calcula antes de abrir la transacción: así el cerrojo de escritura no espera al cálculo.
+        var hash = _hasher.Hash(password);
+        using var transaction = connection.BeginTransaction();
+        if (!UserRows.SwapPassword(connection, transaction, userId, seen, hash))
+        {
+            throw new IdentityException(IdentityError.BadCredentials);
+        }
+
+        var data = UserRows.AuditData(account);
+        data["temporary"] = account.MustChangePassword ? "yes" : "no";
+        _audit.Record(connection, transaction, AuditKind.PasswordChanged, account.Actor, workstation, data);
+        transaction.Commit();
+        _throttle.Succeed(account.UserName);
+        return account with { MustChangePassword = false };
     }
 
     /// <summary>Desactiva un usuario: deja de poder entrar, y sus hechos siguen a su nombre.</summary>
@@ -155,17 +201,17 @@ public sealed class UserStore
         using var connection = _database.Open();
         using var transaction = connection.BeginTransaction();
         var actor = Manager(connection, transaction, actorId);
-        var target = ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
-        var managers = All(connection, transaction).Count(u => u.Active && _roles.Allows(u.RoleId, PlatformPermission.ManageUsers));
+        var target = UserRows.ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
+        var managers = UserRows.All(connection, transaction).Count(u => u.Active && _roles.Allows(u.RoleId, PlatformPermission.ManageUsers));
         if (target.Active && _roles.Allows(target.RoleId, PlatformPermission.ManageUsers) && managers <= 1)
         {
             throw new IdentityException(IdentityError.LastAdministrator);
         }
 
-        using var update = Command(connection, transaction, "UPDATE users SET active = 0 WHERE id = $id;");
+        using var update = UserRows.Command(connection, transaction, "UPDATE users SET active = 0 WHERE id = $id;");
         update.Parameters.AddWithValue("$id", userId);
         update.ExecuteNonQuery();
-        _audit.Record(connection, transaction, AuditKind.UserDisabled, actor.Actor, workstation, Data(target));
+        _audit.Record(connection, transaction, AuditKind.UserDisabled, actor.Actor, workstation, UserRows.AuditData(target));
         transaction.Commit();
     }
 
@@ -182,13 +228,13 @@ public sealed class UserStore
         using var connection = _database.Open();
         using var transaction = connection.BeginTransaction();
         var actor = Manager(connection, transaction, actorId);
-        var target = ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
+        var target = UserRows.ById(connection, transaction, userId) ?? throw new IdentityException(IdentityError.Unknown);
         var value = CredentialRules.Registration(registration);
-        using var update = Command(connection, transaction, "UPDATE users SET professional_registration = $registration WHERE id = $id;");
+        using var update = UserRows.Command(connection, transaction, "UPDATE users SET professional_registration = $registration WHERE id = $id;");
         update.Parameters.AddWithValue("$registration", (object?)value ?? DBNull.Value);
         update.Parameters.AddWithValue("$id", userId);
         update.ExecuteNonQuery();
-        _audit.Record(connection, transaction, AuditKind.UserRegistrationChanged, actor.Actor, workstation, Data(target));
+        _audit.Record(connection, transaction, AuditKind.UserRegistrationChanged, actor.Actor, workstation, UserRows.AuditData(target));
         transaction.Commit();
     }
 
@@ -198,7 +244,7 @@ public sealed class UserStore
     public UserAccount? Find(long userId)
     {
         using var connection = _database.Open();
-        return ById(connection, null, userId);
+        return UserRows.ById(connection, null, userId);
     }
 
     /// <summary>Todos los usuarios, por nombre y, a igualdad, por identificador.</summary>
@@ -206,67 +252,25 @@ public sealed class UserStore
     public IReadOnlyList<UserAccount> List()
     {
         using var connection = _database.Open();
-        return All(connection, null);
-    }
-
-    private static Dictionary<string, string> Data(UserAccount user) => new(StringComparer.Ordinal)
-    {
-        ["user"] = user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        ["user_name"] = user.UserName,
-        ["role"] = user.RoleId,
-    };
-
-    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? transaction, string sql)
-    {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        return command;
-    }
-
-    private static UserAccount Read(SqliteDataReader reader) =>
-        new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) == 1,
-            reader.IsDBNull(5) ? null : reader.GetString(5));
-
-    private static UserAccount? ById(SqliteConnection connection, SqliteTransaction? transaction, long userId)
-    {
-        using var select = Command(connection, transaction, $"SELECT {_columns} FROM users WHERE id = $id;");
-        select.Parameters.AddWithValue("$id", userId);
-        using var reader = select.ExecuteReader();
-        return reader.Read() ? Read(reader) : null;
-    }
-
-    private static List<UserAccount> All(SqliteConnection connection, SqliteTransaction? transaction)
-    {
-        using var select = Command(connection, transaction, $"SELECT {_columns} FROM users;");
-        using var reader = select.ExecuteReader();
-        var users = new List<UserAccount>();
-        while (reader.Read())
-        {
-            users.Add(Read(reader));
-        }
-
-        return [.. users.OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(u => u.Id)];
+        return UserRows.All(connection, null);
     }
 
     private (UserAccount? Account, string? Stored) FindByUserName(string userName)
     {
         using var connection = _database.Open();
-        using var select = Command(connection, null, $"SELECT {_columns}, password FROM users WHERE user_name = $name;");
-        select.Parameters.AddWithValue("$name", userName);
-        using var reader = select.ExecuteReader();
-        return reader.Read() ? (Read(reader), reader.GetString(6)) : (null, null);
+        return UserRows.FindByUserName(connection, userName);
     }
 
     private UserAccount Manager(SqliteConnection connection, SqliteTransaction transaction, long actorId)
     {
-        var actor = ById(connection, transaction, actorId);
+        var actor = UserRows.ById(connection, transaction, actorId);
         return actor is { Active: true } && _roles.Allows(actor.RoleId, PlatformPermission.ManageUsers)
             ? actor
             : throw new IdentityException(IdentityError.Forbidden);
     }
 
-    private UserAccount Insert(SqliteConnection connection, SqliteTransaction transaction, string userName, string displayName, string roleId, string password)
+    private UserAccount Insert(SqliteConnection connection, SqliteTransaction transaction, string userName, string displayName, string roleId,
+        string password, bool mustChange)
     {
         var name = CredentialRules.UserName(userName);
         var display = CredentialRules.DisplayName(displayName);
@@ -276,12 +280,7 @@ public sealed class UserStore
             throw new IdentityException(IdentityError.RoleUnknown);
         }
 
-        using var insert = Command(connection, transaction, "INSERT INTO users (user_name, display_name, role, password, active) VALUES ($name, $display, $role, $password, 1) ON CONFLICT (user_name) DO NOTHING RETURNING id;");
-        insert.Parameters.AddWithValue("$name", name);
-        insert.Parameters.AddWithValue("$display", display);
-        insert.Parameters.AddWithValue("$role", roleId);
-        insert.Parameters.AddWithValue("$password", _hasher.Hash(password));
-        var id = insert.ExecuteScalar() as long? ?? throw new IdentityException(IdentityError.Duplicate);
-        return new UserAccount(id, name, display, roleId, true);
+        return UserRows.Insert(connection, transaction, name, display, roleId, _hasher.Hash(password), mustChange)
+            ?? throw new IdentityException(IdentityError.Duplicate);
     }
 }

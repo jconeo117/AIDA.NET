@@ -40,4 +40,7 @@ public enum IdentityError
 
     /// <summary>El registro profesional es demasiado largo.</summary>
     RegistrationFormat,
+
+    /// <summary>La contraseña nueva es la misma que la actual.</summary>
+    SamePassword,
 }
