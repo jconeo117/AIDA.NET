@@ -60,11 +60,13 @@ internal static class UserRows
 
     /// <summary>Un usuario por el nombre con el que entra, con la huella de su contraseña.</summary>
     /// <param name="connection">La conexión.</param>
+    /// <param name="transaction">La transacción, si la hay.</param>
     /// <param name="userName">El nombre, ya en minúsculas y sin espacios.</param>
     /// <returns>La cuenta y su huella; los dos <see langword="null"/> si no existe.</returns>
-    internal static (UserAccount? Account, string? Stored) FindByUserName(SqliteConnection connection, string userName)
+    internal static (UserAccount? Account, string? Stored) FindByUserName(SqliteConnection connection, SqliteTransaction? transaction,
+        string userName)
     {
-        using var select = Command(connection, null, $"SELECT {_columns}, password FROM users WHERE user_name = $name;");
+        using var select = Command(connection, transaction, $"SELECT {_columns}, password FROM users WHERE user_name = $name;");
         select.Parameters.AddWithValue("$name", userName);
         using var reader = select.ExecuteReader();
         return reader.Read() ? (Read(reader), reader.GetString(7)) : (null, null);

@@ -119,7 +119,7 @@ public sealed class AutoSnapshotSetupTests
     public void Store_SavePhrase_sin_lugar_lanza_y_Runs_ordena_del_mas_reciente_al_mas_viejo()
     {
         using var env = new SetupEnv();
-        Assert.Throws<InvalidOperationException>(() => env.Store.SavePhrase(new byte[16], SnapshotFormat.Iterations, env.Time.GetLocalNow()));
+        Assert.Throws<InvalidOperationException>(() => env.Store.SavePhrase(new byte[16], SnapshotFormat.Iterations, env.Time.GetLocalNow(), new byte[32]));
 
         var t1 = env.Time.GetLocalNow();
         var t2 = t1.AddMinutes(5);

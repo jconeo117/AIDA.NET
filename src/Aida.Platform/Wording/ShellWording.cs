@@ -28,7 +28,10 @@ public sealed class ShellWording
         "identity_unknown", "identity_bad_credentials", "identity_wait", "identity_role_unknown",
         "identity_forbidden", "identity_last_administrator", "identity_already_initialized", "identity_registration_format",
         "identity_same_password", "password_title", "password_link", "password_temporary", "password_current", "password_new",
-        "password_change",
+        "password_change", "identity_bad_recovery_phrase", "identity_recovery_unavailable", "identity_not_administrator",
+        "recovery_title", "recovery_link", "recovery_remote_only", "recovery_lead", "recovery_phrase", "recovery_reset_title",
+        "recovery_reset_text", "recovery_reset_button", "recovery_create_title", "recovery_create_text", "recovery_create_button",
+        "recovery_notice_reset", "recovery_notice_created", "recovery_notice_seen",
         "settings_label", "title_settings", "settings_lead", "back_label",
         "snapshot_title", "snapshot_text", "snapshot_pass", "snapshot_pass2", "snapshot_create", "snapshot_first_link",
         "snapshot_restore_text", "snapshot_file", "snapshot_restore_pass", "snapshot_restore", "snapshot_restored",
@@ -48,7 +51,7 @@ public sealed class ShellWording
         "auto_snapshot_error_write_failed", "auto_snapshot_error_verify_failed", "auto_snapshot_error_too_large",
         "auto_snapshot_error_prepare_failed",
         "auto_snapshot_error_bad_password", "kit_title", "kit_generated", "kit_steps", "kit_custody",
-        "kit_signature", "kit_date", "kit_footer", "kit_print",
+        "kit_signature", "kit_date", "kit_footer", "kit_print", "kit_access", "kit_warning",
     ];
 
     private readonly FrozenDictionary<string, string> _texts;

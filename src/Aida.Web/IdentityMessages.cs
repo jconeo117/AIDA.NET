@@ -29,6 +29,9 @@ internal static class IdentityMessages
         IdentityError.AlreadyInitialized => text["identity_already_initialized"],
         IdentityError.RegistrationFormat => text["identity_registration_format"],
         IdentityError.SamePassword => text["identity_same_password"],
+        IdentityError.BadRecoveryPhrase => text["identity_bad_recovery_phrase"],
+        IdentityError.RecoveryUnavailable => text["identity_recovery_unavailable"],
+        IdentityError.NotAdministrator => text["identity_not_administrator"],
         _ => throw new ArgumentOutOfRangeException(nameof(exception), exception.Error, "error de identidad sin texto"),
     };
 }

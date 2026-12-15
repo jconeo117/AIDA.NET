@@ -19,6 +19,10 @@
     <label>@Text["password_label"] <InputText type="password" @bind-Value="Form.Password" autocomplete="current-password" /></label>
     <button type="submit">@Text["enter_button"]</button>
 </EditForm>
+@if (ServerOrigin.IsServerItself(Http))
+{
+    <a href="/recuperar-acceso">@Text["recovery_link"]</a>
+}
 
 @code {
     private string? _error;

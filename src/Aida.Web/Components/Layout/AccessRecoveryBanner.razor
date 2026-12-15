@@ -1,0 +1,32 @@
+@using System.Globalization
+@using Aida.Platform.Recovery
+@inject AccessRecoveryNotices Notices
+@inject ShellWording Text
+
+@foreach (var notice in _pending)
+{
+    <div role="alert">
+        <p>@string.Format(CultureInfo.CurrentCulture, Text[notice.Created ? "recovery_notice_created" : "recovery_notice_reset"], notice.At.ToString("g", CultureInfo.CurrentCulture), notice.Account.DisplayName, notice.Account.UserName)</p>
+        @if (_user is not null && Notices.CanDismiss(_user, notice))
+        {
+            <form method="post" action="@($"/recuperaciones/{notice.Id}/visto")"><AntiforgeryToken /><button type="submit">@Text["recovery_notice_seen"]</button></form>
+        }
+    </div>
+}
+
+@code {
+    private UserAccount? _user;
+    private IReadOnlyList<AccessRecoveryNotice> _pending = [];
+
+    [CascadingParameter]
+    private HttpContext? Http { get; set; }
+
+    /// <summary>Un aviso por recuperación pendiente, solo para quien gestiona usuarios, en cada página.</summary>
+    /// <remarks>Se mira en todas las páginas y no solo en una: es lo que delata que alguien entró con la hoja, y quien gestiona usuarios
+    /// tiene que verlo sin ir a buscarlo. El botón solo sale si <see cref="AccessRecoveryNotices.CanDismiss"/> lo permite.</remarks>
+    protected override void OnInitialized()
+    {
+        _user = Http is null ? null : SessionGate.CurrentUser(Http);
+        _pending = _user is null ? [] : Notices.Pending(_user);
+    }
+}

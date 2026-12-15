@@ -258,7 +258,7 @@ public sealed class UserStore
     private (UserAccount? Account, string? Stored) FindByUserName(string userName)
     {
         using var connection = _database.Open();
-        return UserRows.FindByUserName(connection, userName);
+        return UserRows.FindByUserName(connection, null, userName);
     }
 
     private UserAccount Manager(SqliteConnection connection, SqliteTransaction transaction, long actorId)
