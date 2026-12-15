@@ -86,7 +86,8 @@ public sealed class UserStore
             throw new IdentityException(IdentityError.Wait);
         }
 
-        var (account, stored) = FindByUserName(key);        var matches = _hasher.Verify(password, stored ?? _decoy);
+        var (account, stored) = FindByUserName(key);
+        var matches = _hasher.Verify(password, stored ?? _decoy);
         if (account is null || !account.Active || !matches)
         {
             throw new IdentityException(_throttle.Fail(key) ? IdentityError.Wait : IdentityError.BadCredentials);

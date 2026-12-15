@@ -6,8 +6,9 @@ namespace Aida.Arms.Health.Desk;
 /// <summary>Comprueba si quien firma puede firmar ahora: tiene registro profesional, una contraseña que eligió y la escribe.</summary>
 /// <remarks>
 /// <para>El registro y la contraseña temporal van antes que la contraseña: sin ellos no se firma de todos modos, y así no se gasta
-/// un intento. Una contraseña temporal la puso otra persona, así que no puede firmar por quien la tiene (ADR 0044). La cuenta se relee de la base porque el registro se pudo anotar después de entrar: con la cuenta de la sesión
-/// de antes, la firma saldría sin registro aunque ya lo tuviera.</para>
+/// un intento. Una contraseña temporal la puso otra persona, así que no puede firmar por quien la tiene (ADR 0044).</para>
+/// <para>La cuenta se relee de la base porque el registro se pudo anotar después de entrar: con la cuenta de la sesión de antes, la
+/// firma saldría sin registro aunque ya lo tuviera.</para>
 /// <para>La contraseña se verifica contra la cuenta de la sesión y no contra cualquiera: firmar en el puesto de otro con la
 /// sesión propia no pasa aquí (ADR 0039).</para>
 /// </remarks>
