@@ -6,9 +6,9 @@ namespace Aida.Platform.Tests.Audit;
 public sealed class AuditKindTests
 {
     [Fact]
-    public void Las_dieciseis_de_la_plataforma_con_su_nombre()
+    public void Las_veinte_de_la_plataforma_con_su_nombre()
     {
-        Assert.Equal(16, AuditKind.Platform.Count);
+        Assert.Equal(20, AuditKind.Platform.Count);
         Assert.Equal("session_opened", AuditKind.SessionOpened.Name);
         Assert.Equal("session_closed", AuditKind.SessionClosed.Name);
         Assert.Equal("locked", AuditKind.Locked.Name);
@@ -16,6 +16,10 @@ public sealed class AuditKindTests
         Assert.Equal("user_created", AuditKind.UserCreated.Name);
         Assert.Equal("user_disabled", AuditKind.UserDisabled.Name);
         Assert.Equal("password_reset", AuditKind.PasswordReset.Name);
+        Assert.Equal("password_changed", AuditKind.PasswordChanged.Name);
+        Assert.Equal("access_recovered", AuditKind.AccessRecovered.Name);
+        Assert.Equal("access_recovery_failed", AuditKind.AccessRecoveryFailed.Name);
+        Assert.Equal("access_recovery_seen", AuditKind.AccessRecoverySeen.Name);
         Assert.Equal("snapshot_created", AuditKind.SnapshotCreated.Name);
         Assert.Equal("snapshot_restored", AuditKind.SnapshotRestored.Name);
         Assert.Equal("records_listed", AuditKind.RecordsListed.Name);
@@ -33,6 +37,10 @@ public sealed class AuditKindTests
         Assert.Contains(AuditKind.UserCreated, AuditKind.Platform);
         Assert.Contains(AuditKind.UserDisabled, AuditKind.Platform);
         Assert.Contains(AuditKind.PasswordReset, AuditKind.Platform);
+        Assert.Contains(AuditKind.PasswordChanged, AuditKind.Platform);
+        Assert.Contains(AuditKind.AccessRecovered, AuditKind.Platform);
+        Assert.Contains(AuditKind.AccessRecoveryFailed, AuditKind.Platform);
+        Assert.Contains(AuditKind.AccessRecoverySeen, AuditKind.Platform);
         Assert.Contains(AuditKind.SnapshotCreated, AuditKind.Platform);
         Assert.Contains(AuditKind.SnapshotRestored, AuditKind.Platform);
         Assert.Contains(AuditKind.RecordsListed, AuditKind.Platform);

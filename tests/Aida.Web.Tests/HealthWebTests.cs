@@ -41,7 +41,7 @@ public sealed class HealthWebTests
             ["NewUser.UserName"] = userName,
             ["NewUser.DisplayName"] = displayName,
             ["NewUser.RoleId"] = roleId,
-            ["NewUser.Password"] = password,
+            ["NewUser.Password"] = $"temp-{password}",
             ["__RequestVerificationToken"] = token,
         }));
         Assert.Equal(HttpStatusCode.OK, postRes.StatusCode);
@@ -72,10 +72,11 @@ public sealed class HealthWebTests
         {
             ["_handler"] = "login",
             ["Form.UserName"] = userName,
-            ["Form.Password"] = password,
+            ["Form.Password"] = $"temp-{password}",
             ["__RequestVerificationToken"] = token,
         }));
         Assert.Equal(HttpStatusCode.Redirect, postRes.StatusCode);
+        await ServerHarness.ChangeOwnPasswordAsync(client, $"temp-{password}", password);
     }
 
     private static readonly string[] MandatoryGapKeys =

@@ -61,6 +61,7 @@ public sealed class AgendaBlockEditWebTests
             ["__RequestVerificationToken"] = token,
         }));
         Assert.Equal(HttpStatusCode.Redirect, postRes.StatusCode);
+        await ServerHarness.ChangeOwnPasswordAsync(client, password, $"propia-{password}");
     }
 
     [Fact]

@@ -75,6 +75,7 @@ public sealed class ServerTests
         var recepCookies = new CookieContainer();
         using var recepClient = harness.CreateClient(recepCookies);
         await LoginAsync(recepClient, "recepcion1", "contrasena123");
+        await ServerHarness.ChangeOwnPasswordAsync(recepClient, "contrasena123", "propia-recep1");
 
         // GET /usuarios -> 302 a /
         var getRes = await recepClient.GetAsync("/usuarios");
@@ -115,7 +116,7 @@ public sealed class ServerTests
         await RunFullJourneyAsync(harness);
 
         var lines = harness.Audit.Lines();
-        Assert.Equal(7, lines.Count);
+        Assert.Equal(8, lines.Count);
 
         // Líneas 1 a 3 son del admin ("1", "Ana Pérez")
         for (var i = 0; i < 3; i++)
@@ -125,8 +126,8 @@ public sealed class ServerTests
             Assert.Contains("\"workstation\": \"127.0.0.1\"", lines[i]);
         }
 
-        // Líneas 4 a 7 son de recepción ("2", "Carlos Gómez")
-        for (var i = 3; i < 7; i++)
+        // Líneas 4 a 8 son de recepción ("2", "Carlos Gómez"), incluyendo password_changed
+        for (var i = 3; i < 8; i++)
         {
             Assert.Contains("\"actor\": \"2\"", lines[i]);
             Assert.Contains("\"actor_name\": \"Carlos Gómez\"", lines[i]);
@@ -218,15 +219,16 @@ public sealed class ServerTests
         await RunFullJourneyAsync(harness);
 
         var lines = harness.Audit.Lines();
-        Assert.Equal(7, lines.Count);
+        Assert.Equal(8, lines.Count);
 
         Assert.Contains("\"kind\": \"user_created\"", lines[0]);
         Assert.Contains("\"kind\": \"session_opened\"", lines[1]);
         Assert.Contains("\"kind\": \"user_created\"", lines[2]);
         Assert.Contains("\"kind\": \"session_opened\"", lines[3]);
-        Assert.Contains("\"kind\": \"locked\"", lines[4]);
-        Assert.Contains("\"kind\": \"unlocked\"", lines[5]);
-        Assert.Contains("\"kind\": \"session_closed\"", lines[6]);
+        Assert.Contains("\"kind\": \"password_changed\"", lines[4]);
+        Assert.Contains("\"kind\": \"locked\"", lines[5]);
+        Assert.Contains("\"kind\": \"unlocked\"", lines[6]);
+        Assert.Contains("\"kind\": \"session_closed\"", lines[7]);
 
         Assert.Empty(harness.Audit.Verify());
     }
@@ -313,29 +315,30 @@ public sealed class ServerTests
         // 2. Admin crea recepcion (user_created [3])
         await CreateUserAsync(harness, adminClient, "recepcion1", "Carlos Gómez", "recepcion", "contrasena123");
 
-        // 3. Recepción entra (session_opened [4])
+        // 3. Recepción entra (session_opened [4]) y cambia su contraseña temporal (password_changed [5])
         var recepCookies = new CookieContainer();
         using var recepClient = harness.CreateClient(recepCookies);
         await LoginAsync(recepClient, "recepcion1", "contrasena123");
+        await ServerHarness.ChangeOwnPasswordAsync(recepClient, "contrasena123", "propia-recep1");
 
-        // 4. Recepción se bloquea tras 10 min de inactividad (locked [5])
+        // 4. Recepción se bloquea tras 10 min de inactividad (locked [6])
         harness.Time.Advance(TimeSpan.FromMinutes(10));
         var checkBlocked = await recepClient.GetAsync("/");
         Assert.Equal(HttpStatusCode.Redirect, checkBlocked.StatusCode);
         Assert.Equal("/bloqueado", LocationPath(checkBlocked));
 
-        // 5. Recepción desbloquea (unlocked [6])
+        // 5. Recepción desbloquea (unlocked [7])
         var getBlocked = await recepClient.GetAsync("/bloqueado");
         var tokenUnlock = ServerHarness.ExtractAntiforgeryToken(await getBlocked.Content.ReadAsStringAsync());
         var unlockPost = await recepClient.PostAsync("/bloqueado", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["_handler"] = "unlock",
-            ["Form.Password"] = "contrasena123",
+            ["Form.Password"] = "propia-recep1",
             ["__RequestVerificationToken"] = tokenUnlock,
         }));
         Assert.Equal(HttpStatusCode.Redirect, unlockPost.StatusCode);
 
-        // 6. Recepción sale (session_closed [7])
+        // 6. Recepción sale (session_closed [8])
         var getHome = await recepClient.GetAsync("/");
         var tokenLogout = ServerHarness.ExtractAntiforgeryToken(await getHome.Content.ReadAsStringAsync());
         var logoutPost = await recepClient.PostAsync("/salir", new FormUrlEncodedContent(new Dictionary<string, string>

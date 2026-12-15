@@ -62,6 +62,7 @@ internal static class AgendaAssistantWebHelper
 
         var postRes = await client.PostAsync("/entrar", postContent);
         Assert.Equal(HttpStatusCode.Redirect, postRes.StatusCode);
+        await ServerHarness.ChangeOwnPasswordAsync(client, password, $"propia-{password}");
     }
 
     public static async Task<long> SeedClientsAsync(HttpClient client)

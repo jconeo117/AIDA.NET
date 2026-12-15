@@ -62,6 +62,7 @@ public sealed class AgendaConsultaWebTests
             ["__RequestVerificationToken"] = token,
         }));
         Assert.Equal(HttpStatusCode.Redirect, postRes.StatusCode);
+        await ServerHarness.ChangeOwnPasswordAsync(client, password, $"propia-{password}");
     }
 
     private static async Task AgendarCitaAsync(HttpClient client, string dia, string name, string phone)

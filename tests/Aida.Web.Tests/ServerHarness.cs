@@ -112,6 +112,33 @@ internal sealed class ServerHarness : IAsyncDisposable
         return match.Groups[1].Value;
     }
 
+    /// <summary>Cambia la contraseña de la sesión abierta por el formulario de /mi-contrasena, como una persona.</summary>
+    public static async Task ChangeOwnPasswordAsync(HttpClient client, string current, string next)
+    {
+        var getRes = await client.GetAsync("/mi-contrasena");
+        if (getRes.StatusCode != HttpStatusCode.OK)
+        {
+            throw new InvalidOperationException($"GET /mi-contrasena respondió {(int)getRes.StatusCode}");
+        }
+
+        var token = ExtractAntiforgeryToken(await getRes.Content.ReadAsStringAsync());
+        var postRes = await client.PostAsync("/mi-contrasena", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["_handler"] = "password",
+            ["Form.Current"] = current,
+            ["Form.Password"] = next,
+            ["Form.Password2"] = next,
+            ["__RequestVerificationToken"] = token,
+        }));
+        var location = postRes.Headers.Location?.IsAbsoluteUri == true
+            ? postRes.Headers.Location.AbsolutePath
+            : postRes.Headers.Location?.OriginalString;
+        if (postRes.StatusCode != HttpStatusCode.Redirect || location != "/")
+        {
+            throw new InvalidOperationException($"POST /mi-contrasena respondió {(int)postRes.StatusCode} ({postRes.Headers.Location})");
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await App.StopAsync();
