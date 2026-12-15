@@ -27,12 +27,14 @@ public sealed class AutoSnapshotRunner
     private readonly AutoSnapshotStore _store;
     private readonly SnapshotWriter _writer;
     private readonly SnapshotKeyring _keyring;
-    private readonly AuditLog _audit;
+    private readonly AutoSnapshotJournal _journal;
     private readonly ServerPaths _paths;
     private readonly IKeyProtector _protector;
     private readonly IReadOnlyDictionary<string, int> _armSchemaVersions;
     private readonly TimeProvider _time;
     private readonly Action<string> _delete;
+
+    private DateTimeOffset? _attemptedAt;
 
     /// <summary>Crea el ejecutor.</summary>
     /// <param name="store">El almacén de la configuración y la constancia.</param>
@@ -69,11 +71,11 @@ public sealed class AutoSnapshotRunner
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _keyring = keyring ?? throw new ArgumentNullException(nameof(keyring));
-        _audit = audit ?? throw new ArgumentNullException(nameof(audit));
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
         _protector = protector ?? throw new ArgumentNullException(nameof(protector));
         _armSchemaVersions = armSchemaVersions ?? throw new ArgumentNullException(nameof(armSchemaVersions));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _journal = new AutoSnapshotJournal(_store, audit, _time);
     }
 
     /// <summary>Cómo está la copia automática, para el panel y el aviso.</summary>
@@ -90,13 +92,15 @@ public sealed class AutoSnapshotRunner
     /// <summary>Hace la copia programada, si toca.</summary>
     /// <returns>El intento, si lo hubo; <see langword="null"/> si aún no toca.</returns>
     /// <remarks>Lo llama el servicio de fondo cada minuto. Un intento que falla queda registrado y no vuelve a intentarse hasta
-    /// dentro de una hora.</remarks>
+    /// dentro de una hora. Si ni siquiera se pudo registrar (el equipo de AIDA sin sitio), la constancia no lo sabe: por eso el
+    /// ejecutor guarda en memoria cuándo terminó el último intento, y la regla de la hora cuenta el más reciente de los dos.</remarks>
     public AutoSnapshotRun? RunIfDue()
     {
         lock (_gate)
         {
             var settings = _store.Settings();
-            if (settings is null || !AutoSnapshotSchedule.IsDue(settings, _time.GetLocalNow(), _store.LastSucceeded()?.FinishedAt, _store.LastAttempt()?.FinishedAt))
+            if (settings is null || !AutoSnapshotSchedule.IsDue(settings, _time.GetLocalNow(), _store.LastSucceeded()?.FinishedAt,
+                    MostRecent(_attemptedAt, _store.LastAttempt()?.FinishedAt)))
             {
                 return null;
             }
@@ -131,6 +135,7 @@ public sealed class AutoSnapshotRunner
             var settings = RequireSettings();
             using var secret = RequireSecret(settings);
             RequireFolder(settings.Folder);
+            AutoSnapshotFiles.DeleteTemporaries(settings.Folder, _delete);
             temporary = Path.Combine(settings.Folder, AutoSnapshotFiles.TemporaryName(started));
             var final = Path.Combine(settings.Folder, AutoSnapshotFiles.FinalName(started));
             var bytes = WriteCopy(temporary, secret);
@@ -140,15 +145,16 @@ public sealed class AutoSnapshotRunner
 
             // Desde aquí la copia es buena: lo que no se pueda borrar se anota, pero no la convierte en fallida (ADR 0043).
             var leftover = Prune(settings.Folder, settings.Keep);
-            return Succeed(started, trigger, actor, workstation, Path.GetFileName(final), bytes, leftover);
+            return _journal.Succeeded(started, trigger, actor, workstation, Path.GetFileName(final), bytes, leftover);
         }
         catch (Exception failure) when (failure is AutoSnapshotException or SnapshotException or IOException or UnauthorizedAccessException)
         {
-            return Fail(started, trigger, actor, workstation, ReasonOf(failure));
+            return _journal.Failed(started, trigger, actor, workstation, ReasonOf(failure));
         }
         finally
         {
-            RemoveTemporary(temporary);
+            AutoSnapshotFiles.DeleteTemporary(temporary, _delete);
+            _attemptedAt = _time.GetLocalNow();
         }
     }
 
@@ -194,6 +200,10 @@ public sealed class AutoSnapshotRunner
         {
             throw new AutoSnapshotException(AutoSnapshotError.TooLarge, exception);
         }
+        catch (SnapshotException exception) when (exception.Error == SnapshotError.NotPrepared)
+        {
+            throw new AutoSnapshotException(AutoSnapshotError.PrepareFailed, exception);
+        }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             throw new AutoSnapshotException(AutoSnapshotError.WriteFailed, exception);
@@ -229,47 +239,10 @@ public sealed class AutoSnapshotRunner
         }
     }
 
-    private AutoSnapshotRun Succeed(DateTimeOffset started, string trigger, Actor actor, string workstation, string file, long bytes,
-        string? leftover)
-    {
-        var finished = _time.GetLocalNow();
-        var id = _store.AddRun(started, finished, true, file, bytes, null, trigger, actor.Id);
-        var data = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["file"] = file,
-            ["bytes"] = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["trigger"] = trigger,
-        };
-        if (leftover is not null)
-        {
-            data["leftover"] = leftover;
-        }
-
-        _audit.Record(AuditKind.AutoSnapshotCreated, actor, workstation, data);
-        return new AutoSnapshotRun(id, started, finished, true, file, bytes, null, trigger, actor.Id);
-    }
-
-    private AutoSnapshotRun Fail(DateTimeOffset started, string trigger, Actor actor, string workstation, string reason)
-    {
-        var finished = _time.GetLocalNow();
-        var id = _store.AddRun(started, finished, false, null, null, reason, trigger, actor.Id);
-        _audit.Record(AuditKind.AutoSnapshotFailed, actor, workstation, new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["reason"] = reason,
-            ["trigger"] = trigger,
-        });
-        return new AutoSnapshotRun(id, started, finished, false, null, null, reason, trigger, actor.Id);
-    }
-
     private static string ReasonOf(Exception failure) => failure is AutoSnapshotException known ? known.Code : AutoSnapshotError.WriteFailed.Of();
 
-    private static void RemoveTemporary(string? temporary)
-    {
-        if (temporary is not null && File.Exists(temporary))
-        {
-            File.Delete(temporary);
-        }
-    }
+    private static DateTimeOffset? MostRecent(DateTimeOffset? first, DateTimeOffset? second) =>
+        first is null ? second : second is null ? first : first > second ? first : second;
 
     /// <summary>Cómo está la clave. Un archivo ocupado es un estado, no una excepción: el estado se pinta en cada página.</summary>
     private SnapshotKeyState KeyStateOf(AutoSnapshotSettings? settings)
