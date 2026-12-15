@@ -1,6 +1,6 @@
 # 0030 — Identidad del personal: usuario y contraseña, PBKDF2, espera tras cinco fallos y primer administrador solo desde el servidor
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; precisado por [0044](0044-recuperar-el-acceso-y-la-contrasena-propia.md)
 - **Fecha:** 2026-11-15
 - **Relacionados:** [0006](0006-owner-y-autoria.md), [0020](0020-servidor-en-red-local.md), [0028](0028-sqlite-como-almacen-del-servidor.md), [0029](0029-que-se-sella.md)
 
