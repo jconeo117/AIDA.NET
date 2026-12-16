@@ -1,0 +1,132 @@
+@page "/recuperar-acceso"
+@attribute [AllowAnonymous]
+@using Aida.Platform.Recovery
+@using Aida.Platform.Snapshots
+@inject AccessRecovery Recovery
+@inject SessionTracker Sessions
+@inject ShellWording Text
+@inject NavigationManager Navigation
+@inject RestoreNotice Notice
+
+<PageTitle>@Text["recovery_title"]</PageTitle>
+<h1>@Text["recovery_title"]</h1>
+@if (!FromServer)
+{
+    <p role="alert">@Text["recovery_remote_only"]</p>
+}
+else if (!Recovery.IsAvailable())
+{
+    <p role="alert">@Text["identity_recovery_unavailable"]</p>
+}
+else
+{
+    <p>@Text["recovery_lead"]</p>
+    @if (_error is not null)
+    {
+        <p role="alert">@_error</p>
+    }
+    @* La frase y las contraseñas son <input> sin value, con el name que enlaza el formulario: InputText las repetiría en el HTML al repintar tras un error. La frase va en texto visible: son 32 símbolos copiados de un papel y hay que ver lo que se escribe. *@
+    <section>
+        <h2>@Text["recovery_reset_title"]</h2>
+        <p>@Text["recovery_reset_text"]</p>
+        <EditForm Model="Reset" FormName="recover-reset" method="post" OnSubmit="ResetAsync">
+            <label>@Text["recovery_phrase"] <input type="text" name="Reset.Phrase" autocomplete="off" spellcheck="false" /></label>
+            <label>@Text["user_name_label"] <InputText @bind-Value="Reset.UserName" autocomplete="username" /></label>
+            <label>@Text["password_new"] <input type="password" name="Reset.Password" autocomplete="new-password" /></label>
+            <label>@Text["first_password2"] <input type="password" name="Reset.Password2" autocomplete="new-password" /></label>
+            <button type="submit">@Text["recovery_reset_button"]</button>
+        </EditForm>
+    </section>
+    <section>
+        <h2>@Text["recovery_create_title"]</h2>
+        <p>@Text["recovery_create_text"]</p>
+        <EditForm Model="Create" FormName="recover-create" method="post" OnSubmit="CreateAsync">
+            <label>@Text["recovery_phrase"] <input type="text" name="Create.Phrase" autocomplete="off" spellcheck="false" /></label>
+            <label>@Text["user_name_label"] <InputText @bind-Value="Create.UserName" autocomplete="username" /></label>
+            <label>@Text["first_display_name"] <InputText @bind-Value="Create.DisplayName" /></label>
+            <label>@Text["password_label"] <input type="password" name="Create.Password" autocomplete="new-password" /></label>
+            <label>@Text["first_password2"] <input type="password" name="Create.Password2" autocomplete="new-password" /></label>
+            <button type="submit">@Text["recovery_create_button"]</button>
+        </EditForm>
+    </section>
+}
+
+@code {
+    private string? _error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "recover-reset", Name = "Reset")]
+    private ResetForm? PostedReset { get; set; }
+
+    [SupplyParameterFromForm(FormName = "recover-create", Name = "Create")]
+    private CreateForm? PostedCreate { get; set; }
+
+    private ResetForm Reset => PostedReset ??= new();
+
+    private CreateForm Create => PostedCreate ??= new();
+
+    private bool FromServer => ServerOrigin.IsServerItself(Http);
+
+    /// <summary>Que ningún navegador ni intermediario guarde la página: acaba de recibir una frase.</summary>
+    protected override void OnInitialized() => Http.Response.Headers["Cache-Control"] = "no-store";
+
+    private Task ResetAsync() => RecoverAsync(Reset.Password, Reset.Password2, () =>
+        Recovery.ResetAdministrator(Reset.Phrase ?? string.Empty, Reset.UserName ?? string.Empty, Reset.Password ?? string.Empty, AidaWebApp.Workstation(Http)));
+
+    private Task CreateAsync() => RecoverAsync(Create.Password, Create.Password2, () =>
+        Recovery.CreateAdministrator(Create.Phrase ?? string.Empty, Create.UserName ?? string.Empty, Create.DisplayName ?? string.Empty,
+            Create.Password ?? string.Empty, AidaWebApp.Workstation(Http)));
+
+    /// <summary>Los pasos comunes de las dos opciones: se mira el origen también al enviar, las contraseñas, y se entra con la cuenta.</summary>
+    private async Task RecoverAsync(string? password, string? repeated, Func<UserAccount> recover)
+    {
+        if (!FromServer)
+        {
+            return;
+        }
+
+        if (!string.Equals(password, repeated, StringComparison.Ordinal))
+        {
+            _error = Text["first_password_mismatch"];
+            return;
+        }
+
+        try
+        {
+            var user = recover();
+            Sessions.CloseAllOf(user.Id);
+            await SignIn.StartAsync(Http, Sessions, user, Notice);
+            Navigation.NavigateTo("/");
+        }
+        catch (IdentityException exception)
+        {
+            _error = IdentityMessages.For(Text, exception, 0);
+        }
+    }
+
+    private sealed class ResetForm
+    {
+        public string? Phrase { get; set; }
+
+        public string? UserName { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? Password2 { get; set; }
+    }
+
+    private sealed class CreateForm
+    {
+        public string? Phrase { get; set; }
+
+        public string? UserName { get; set; }
+
+        public string? DisplayName { get; set; }
+
+        public string? Password { get; set; }
+
+        public string? Password2 { get; set; }
+    }
+}

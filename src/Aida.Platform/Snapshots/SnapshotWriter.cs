@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Aida.Platform.Keys;
 using Aida.Platform.Paths;
 using Aida.Platform.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace Aida.Platform.Snapshots;
 
@@ -87,13 +88,18 @@ public sealed class SnapshotWriter
 
     /// <summary>Hace la copia coherente de la base y revisa el tamaño, antes de que salga ningún byte al archivo.</summary>
     /// <returns>La copia de la base y los archivos de configuración que entran.</returns>
-    /// <remarks>El tamaño se mira antes de cifrar: pasarse del tope no deja un archivo a medias en la carpeta de las copias.</remarks>
+    /// <exception cref="SnapshotException"><see cref="SnapshotError.NotPrepared"/> si no se puede crear la carpeta de paso, copiar la
+    /// base o medir los archivos; <see cref="SnapshotError.TooLarge"/> si pasa de 1 GiB.</exception>
+    /// <remarks>El tamaño se mira antes de cifrar: pasarse del tope no deja un archivo a medias en la carpeta de las copias. Los
+    /// fallos de la carpeta de paso se traducen aquí, donde se sabe qué se estaba haciendo: la copia manual los muestra como un
+    /// motivo y la automática los registra, en vez de que un error de almacenamiento llegue al navegador como un 500. Si limpiar
+    /// la copia a medias también falla, ese segundo fallo se descarta y la causa original es la que sale.</remarks>
     private Staged Stage()
     {
-        Directory.CreateDirectory(_paths.TemporaryDirectory);
         var copy = Path.Combine(_paths.TemporaryDirectory, $"{RandomNumberGenerator.GetHexString(32, lowercase: true)}.db");
         try
         {
+            Directory.CreateDirectory(_paths.TemporaryDirectory);
             CopyDatabase(copy);
             var configFiles = ConfigFiles();
             var total = new FileInfo(copy).Length + MachineKey.Length + configFiles.Sum(path => new FileInfo(path).Length);
@@ -104,9 +110,14 @@ public sealed class SnapshotWriter
 
             return new Staged(copy, configFiles);
         }
-        catch
+        catch (Exception failure)
         {
-            DeleteCopy(copy);
+            DeleteCopyQuietly(copy);
+            if (failure is SqliteException or IOException or UnauthorizedAccessException)
+            {
+                throw new SnapshotException(SnapshotError.NotPrepared, failure);
+            }
+
             throw;
         }
     }
@@ -197,5 +208,19 @@ public sealed class SnapshotWriter
         File.Delete(copy);
         File.Delete($"{copy}-wal");
         File.Delete($"{copy}-shm");
+    }
+
+    /// <summary>Limpia la copia a medias de un intento que ya falló, sin que la limpieza tape la causa.</summary>
+    /// <remarks>Si la carpeta de paso no deja borrar, lo que importa es por qué falló el intento, no por qué falló la limpieza.</remarks>
+    private static void DeleteCopyQuietly(string copy)
+    {
+        try
+        {
+            DeleteCopy(copy);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Queda un archivo de paso que ningún intento reutiliza; el que falló ya tiene su motivo.
+        }
     }
 }

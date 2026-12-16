@@ -40,4 +40,16 @@ public enum IdentityError
 
     /// <summary>El registro profesional es demasiado largo.</summary>
     RegistrationFormat,
+
+    /// <summary>La contraseña nueva es la misma que la actual.</summary>
+    SamePassword,
+
+    /// <summary>La frase de recuperación no es la vigente, o no se escribió bien.</summary>
+    BadRecoveryPhrase,
+
+    /// <summary>Esta instalación no tiene una frase con la que recuperar el acceso.</summary>
+    RecoveryUnavailable,
+
+    /// <summary>La cuenta no existe, está desactivada o no gestiona usuarios: no se le puede poner contraseña con la frase.</summary>
+    NotAdministrator,
 }

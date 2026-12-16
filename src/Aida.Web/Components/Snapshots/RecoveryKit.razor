@@ -12,6 +12,8 @@
         }
     </p>
     <p>@Text["kit_steps"]</p>
+    <p>@Text["kit_access"]</p>
+    <p class="kit-warning">@Text["kit_warning"]</p>
     <table>
         <tr><th>@Text["kit_custody"]</th><td>______________________________</td></tr>
         <tr><th>@Text["kit_signature"]</th><td>______________________________</td></tr>
@@ -25,6 +27,7 @@
 <style>
     .phrase { font-family: monospace; font-size: 2rem; letter-spacing: 0.1em; }
     .phrase span { margin-right: 0.6em; }
+    .kit-warning { border: 2px solid; padding: 0.6em; }
     @@media print {
         body * { visibility: hidden; }
         .recovery-kit, .recovery-kit * { visibility: visible; }

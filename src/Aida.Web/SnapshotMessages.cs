@@ -15,6 +15,7 @@ internal static class SnapshotMessages
     {
         "nofile" => text["snapshot_nofile"],
         "weak" or "mismatch" or "too_large" or "bad_file" or "bad_passphrase" or "unsafe_path" or "too_new"
+            or "not_prepared"
             => text[$"snapshot_error_{code}"],
         _ => null,
     };

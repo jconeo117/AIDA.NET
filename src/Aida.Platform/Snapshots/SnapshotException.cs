@@ -29,6 +29,7 @@ public sealed class SnapshotException : Exception
         SnapshotError.BadPassphrase => "bad_passphrase",
         SnapshotError.UnsafePath => "unsafe_path",
         SnapshotError.TooNew => "too_new",
+        SnapshotError.NotPrepared => "not_prepared",
         _ => throw new ArgumentOutOfRangeException(nameof(Error), Error, "motivo de copia sin código"),
     };
 }

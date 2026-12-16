@@ -27,6 +27,7 @@ public sealed class SnapshotWebTests
         await CreateUserAsync(harness, adminClient, "recep1", "Recepcionista", "recepcion", "contrasena123");
         var recepClient = harness.CreateClient(new CookieContainer());
         await LoginAsync(recepClient, "recep1", "contrasena123");
+        await ServerHarness.ChangeOwnPasswordAsync(recepClient, "contrasena123", "propia-recep1");
 
         // Recepción es redirigida al intentar ver /ajustes
         var recepGet = await recepClient.GetAsync("/ajustes");
@@ -104,6 +105,7 @@ public sealed class SnapshotWebTests
             await CreateUserAsync(harnessA, adminA, "recep1", "Carlos", "recepcion", "contrasena123");
             var recepClient = harnessA.CreateClient(new CookieContainer());
             await LoginAsync(recepClient, "recep1", "contrasena123");
+            await ServerHarness.ChangeOwnPasswordAsync(recepClient, "contrasena123", "propia-recep1");
             await AgendarCitaAsync(recepClient, "2026-11-16", "Ana Pérez", "3005550142");
 
             var getAjustes = await adminA.GetAsync("/ajustes");

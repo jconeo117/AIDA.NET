@@ -16,6 +16,7 @@ internal static class AutoSnapshotMessages
         "saved" => text["auto_snapshot_saved"],
         "bad_password" or "not_configured" or "not_absolute" or "folder_missing" or "keep_out_of_range" or "time_out_of_range"
             or "no_phrase" or "key_missing" or "key_file_blocked" or "write_failed" or "verify_failed" or "too_large"
+            or "prepare_failed"
             => text[$"auto_snapshot_error_{code}"],
         _ => null,
     };

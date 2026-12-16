@@ -37,4 +37,7 @@ public enum AutoSnapshotError
 
     /// <summary>La copia pasa del tope de tamaño.</summary>
     TooLarge,
+
+    /// <summary>No se pudo preparar la copia en la carpeta de paso de AIDA, antes de escribir nada en la carpeta de las copias.</summary>
+    PrepareFailed,
 }

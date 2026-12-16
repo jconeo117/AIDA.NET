@@ -33,9 +33,12 @@ public sealed class HealthDeskNoteTests : IDisposable
         var manifest = HealthManifest.Load(Path.Combine(repoRoot, "packs", "health", "arm.yaml"));
 
         var admin = users.CreateFirstAdministrator("admin", "Admin", "Admin1234!", "127.0.0.1");
-        _p1 = users.Create(admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "contrasena1");
-        _p2 = users.Create(admin.Id, "127.0.0.1", "prof2", "Dr. Dos", "profesional", "contrasena2");
-        _rec = users.Create(admin.Id, "127.0.0.1", "rec1", "Recepcionista", "recepcion", "contrasenarec");
+        _p1 = users.Create(admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "temp-contrasena1");
+        _p1 = users.ChangeOwnPassword(_p1.Id, "127.0.0.1", "temp-contrasena1", "contrasena1");
+        _p2 = users.Create(admin.Id, "127.0.0.1", "prof2", "Dr. Dos", "profesional", "temp-contrasena2");
+        _p2 = users.ChangeOwnPassword(_p2.Id, "127.0.0.1", "temp-contrasena2", "contrasena2");
+        _rec = users.Create(admin.Id, "127.0.0.1", "rec1", "Recepcionista", "recepcion", "temp-contrasenarec");
+        _rec = users.ChangeOwnPassword(_rec.Id, "127.0.0.1", "temp-contrasenarec", "contrasenarec");
         users.SetRegistration(admin.Id, "127.0.0.1", _p1.Id, "RM-1001");
         users.SetRegistration(admin.Id, "127.0.0.1", _p2.Id, "RM-2002");
 

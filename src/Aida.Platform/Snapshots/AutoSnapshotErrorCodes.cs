@@ -23,6 +23,7 @@ public static class AutoSnapshotErrorCodes
         AutoSnapshotError.WriteFailed => "write_failed",
         AutoSnapshotError.VerifyFailed => "verify_failed",
         AutoSnapshotError.TooLarge => "too_large",
+        AutoSnapshotError.PrepareFailed => "prepare_failed",
         _ => throw new ArgumentOutOfRangeException(nameof(error), error, "motivo de copia automática sin código"),
     };
 }

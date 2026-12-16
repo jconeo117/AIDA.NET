@@ -30,6 +30,7 @@ public sealed class AutoSnapshotWebTests
         await CreateUserAsync(admin, "recep1", "Recepcionista", "recepcion", "contrasena123");
         using var recep = harness.CreateClient(new CookieContainer());
         await LoginAsync(recep, "recep1", "contrasena123");
+        await ServerHarness.ChangeOwnPasswordAsync(recep, "contrasena123", "propia-recep1");
 
         var recepAjustes = await recep.GetAsync("/ajustes");
         Assert.True(recepAjustes.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Redirect);
@@ -142,6 +143,7 @@ public sealed class AutoSnapshotWebTests
         // Recepción NO ve el banner en /agenda
         using var recep = harness.CreateClient(new CookieContainer());
         await LoginAsync(recep, "recep1", "contrasena123");
+        await ServerHarness.ChangeOwnPasswordAsync(recep, "contrasena123", "propia-recep1");
         var recepAgenda = WebUtility.HtmlDecode(await (await recep.GetAsync("/agenda")).Content.ReadAsStringAsync());
         Assert.DoesNotContain("Las copias automáticas no están activas", recepAgenda);
         Assert.DoesNotContain("Ir a las copias", recepAgenda);

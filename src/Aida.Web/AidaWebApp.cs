@@ -14,6 +14,7 @@ using Aida.Platform.Audit;
 using Aida.Platform.Identity;
 using Aida.Platform.Keys;
 using Aida.Platform.People;
+using Aida.Platform.Recovery;
 using Aida.Platform.Paths;
 using Aida.Platform.Roles;
 using Aida.Platform.Sessions;
@@ -74,6 +75,18 @@ public static class AidaWebApp
             provider.GetRequiredService<AutoSnapshotStore>(),
             provider.GetRequiredService<SnapshotKeyring>(),
             provider.GetRequiredService<AuditLog>(),
+            provider.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(provider => new AccessRecovery(
+            provider.GetRequiredService<PlatformDatabase>(),
+            provider.GetRequiredService<AutoSnapshotStore>(),
+            provider.GetRequiredService<AuditLog>(),
+            provider.GetRequiredService<RoleCatalog>(),
+            provider.GetRequiredService<PasswordHasher>(),
+            provider.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(provider => new AccessRecoveryNotices(
+            provider.GetRequiredService<PlatformDatabase>(),
+            provider.GetRequiredService<AuditLog>(),
+            provider.GetRequiredService<RoleCatalog>(),
             provider.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(provider => new AutoSnapshotRunner(
             provider.GetRequiredService<AutoSnapshotStore>(),
@@ -182,6 +195,7 @@ public static class AidaWebApp
         }).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
         app.MapSnapshotEndpoints();
         app.MapAutoSnapshotEndpoints();
+        app.MapAccessRecoveryEndpoints();
         return app;
     }
 

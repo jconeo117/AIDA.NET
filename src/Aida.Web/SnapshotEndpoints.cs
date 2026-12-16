@@ -49,9 +49,18 @@ internal static class SnapshotEndpoints
             return Results.StatusCode(403);
         }
 
-        Directory.CreateDirectory(paths.TemporaryDirectory);
-        var path = Path.Combine(paths.TemporaryDirectory, $"{RandomNumberGenerator.GetHexString(32, lowercase: true)}.aidacopia");
-        var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+        FileStream stream;
+        try
+        {
+            Directory.CreateDirectory(paths.TemporaryDirectory);
+            var path = Path.Combine(paths.TemporaryDirectory, $"{RandomNumberGenerator.GetHexString(32, lowercase: true)}.aidacopia");
+            stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return NotPrepared(exception);
+        }
+
         try
         {
             var files = writer.Write(stream, passphrase ?? string.Empty);
@@ -65,6 +74,11 @@ internal static class SnapshotEndpoints
             stream.Dispose();
             return Results.Redirect($"/ajustes?error={exception.Code}");
         }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            stream.Dispose();
+            return NotPrepared(exception);
+        }
         catch
         {
             stream.Dispose();
@@ -75,6 +89,12 @@ internal static class SnapshotEndpoints
         var name = $"aida-{time.GetLocalNow().ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture)}.aidacopia";
         return Results.File(stream, "application/octet-stream", name);
     }
+
+    /// <summary>La respuesta cuando la carpeta de paso no deja preparar la copia: el motivo, y no un 500.</summary>
+    /// <remarks>Crear la carpeta, abrir el archivo de la copia o escribirlo en ella fallan igual que cuando el escritor no puede
+    /// preparar la base: por el equipo de AIDA, no por lo que escribió la persona. Dar el mismo motivo evita que parezca otra cosa.</remarks>
+    private static IResult NotPrepared(Exception cause) =>
+        Results.Redirect($"/ajustes?error={new SnapshotException(SnapshotError.NotPrepared, cause).Code}");
 
     private static IResult Restore(
         HttpContext http,

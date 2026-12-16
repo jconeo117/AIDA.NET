@@ -134,6 +134,39 @@ public sealed class SessionTracker
         }
     }
 
+    /// <summary>Cierra las sesiones abiertas de una cuenta.</summary>
+    /// <param name="userId">La cuenta.</param>
+    /// <param name="except">La sesión que sigue abierta, si alguna: la de quien lo pide.</param>
+    /// <remarks>Quien cambia su contraseña porque otro la conocía necesita que el otro quede fuera. Cada cierre deja su hecho.</remarks>
+    public void CloseAllOf(long userId, string? except = null)
+    {
+        List<Entry> closed;
+        lock (_gate)
+        {
+            var ids = _sessions
+                .Where(session => session.Value.UserId == userId && !string.Equals(session.Key, except, StringComparison.Ordinal))
+                .OrderBy(session => session.Value.LastActivity)
+                .ThenBy(session => session.Key, StringComparer.Ordinal)
+                .Select(session => session.Key)
+                .ToList();
+            closed = [.. ids.Select(id => _sessions[id])];
+            foreach (var id in ids)
+            {
+                _sessions.Remove(id);
+            }
+        }
+
+        if (closed.Count == 0 || _users.Find(userId) is not { } user)
+        {
+            return;
+        }
+
+        foreach (var entry in closed)
+        {
+            _audit.Record(AuditKind.SessionClosed, user.Actor, entry.Workstation, new Dictionary<string, string>());
+        }
+    }
+
     private bool Transition(string sessionId, Entry seen, bool locked)
     {
         lock (_gate)

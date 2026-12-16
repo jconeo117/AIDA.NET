@@ -36,6 +36,9 @@ internal static class SnapshotFormat
     /// <remarks>Cambiar esta cadena deja ilegibles todas las copias automáticas: es un formato, no un texto.</remarks>
     internal const string SnapshotKeyInfo = "aida-snapshot-v1";
 
+    /// <summary>El uso de la frase para recuperar el acceso: separa esta clave de la de las copias.</summary>
+    internal const string RecoveryKeyInfo = "aida-admin-recovery-v1";
+
     /// <summary>La clave de cada archivo sale de la clave de la copia y de su propia sal; el <c>info</c> la separa de la de la copia.</summary>
     internal const string FileKeyInfo = "aida-snapshot-file";
 
@@ -68,17 +71,7 @@ internal static class SnapshotFormat
     /// compartan el trabajo.</remarks>
     internal static byte[] SnapshotKey(string normalizedPhrase, ReadOnlySpan<byte> installSalt, int iterations)
     {
-        var phrase = Encoding.UTF8.GetBytes(normalizedPhrase);
-        byte[] master;
-        try
-        {
-            master = Rfc2898DeriveBytes.Pbkdf2(phrase, installSalt, iterations, HashAlgorithmName.SHA256, KeyLength);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(phrase);
-        }
-
+        var master = MasterKey(normalizedPhrase, installSalt, iterations);
         try
         {
             var key = new byte[KeyLength];
@@ -88,6 +81,44 @@ internal static class SnapshotFormat
         finally
         {
             CryptographicOperations.ZeroMemory(master);
+        }
+    }
+
+    /// <summary>El comprobante de la frase: con él se sabe si una frase es la vigente, sin guardarla.</summary>
+    /// <param name="normalizedPhrase">La frase, ya normalizada.</param>
+    /// <param name="installSalt">La sal de la instalación.</param>
+    /// <param name="iterations">Las iteraciones de PBKDF2.</param>
+    /// <returns>SHA-256 de la clave de recuperación, 32 bytes.</returns>
+    /// <remarks>Es una huella y no la clave: quien lea la base no puede presentarla en lugar de la frase (ADR 0044). La clave de
+    /// recuperación y la de las copias salen de la misma maestra con un <c>info</c> distinto, así que una no da la otra.</remarks>
+    internal static byte[] RecoveryCheck(string normalizedPhrase, ReadOnlySpan<byte> installSalt, int iterations)
+    {
+        var master = MasterKey(normalizedPhrase, installSalt, iterations);
+        var key = new byte[KeyLength];
+        try
+        {
+            HKDF.Expand(HashAlgorithmName.SHA256, master, key, Encoding.UTF8.GetBytes(RecoveryKeyInfo));
+            return SHA256.HashData(key);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(master);
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>La maestra: PBKDF2 de la frase normalizada con la sal de la instalación.</summary>
+    /// <remarks>Es común a la clave de las copias y al comprobante; quien la pide la borra en cuanto saca lo suyo.</remarks>
+    private static byte[] MasterKey(string normalizedPhrase, ReadOnlySpan<byte> installSalt, int iterations)
+    {
+        var phrase = Encoding.UTF8.GetBytes(normalizedPhrase);
+        try
+        {
+            return Rfc2898DeriveBytes.Pbkdf2(phrase, installSalt, iterations, HashAlgorithmName.SHA256, KeyLength);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(phrase);
         }
     }
 

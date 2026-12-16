@@ -47,7 +47,7 @@ cumpliendo**.
 | [0027](0027-determinismo-y-registros-dorados.md) | Determinismo, con semilla de 64 bits; la reproducibilidad entre procesos la prueban los registros del bucle de la 0.1 | Aceptado |
 | [0028](0028-sqlite-como-almacen-del-servidor.md) | SQLite como almacén del servidor, con Microsoft.Data.Sqlite y sin ORM | Aceptado; precisado por [0032](0032-sql-de-cada-brazo.md) |
 | [0029](0029-que-se-sella.md) | Qué se sella: los datos de los pacientes y los secretos, no las cuentas del personal | Aceptado; precisado por [0038](0038-la-persona-en-la-plataforma.md) y [0040](0040-el-documento-firmado.md) |
-| [0030](0030-identidad-del-personal.md) | Identidad del personal: usuario y contraseña, PBKDF2, espera tras cinco fallos y primer administrador solo desde el servidor | Aceptado; precisado por [0036](0036-copia-de-seguridad.md) y [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md) |
+| [0030](0030-identidad-del-personal.md) | Identidad del personal: usuario y contraseña, PBKDF2, espera tras cinco fallos y primer administrador solo desde el servidor | Aceptado; precisado por [0036](0036-copia-de-seguridad.md), [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md) y [0044](0044-recuperar-el-acceso-y-la-contrasena-propia.md) |
 | [0031](0031-yaml-en-la-plataforma.md) | YamlDotNet también en la plataforma, para los archivos de `packs/platform` | Aceptado; ampliado por [0033](0033-packs-de-los-brazos.md) |
 | [0032](0032-sql-de-cada-brazo.md) | Cada brazo escribe el SQL de sus tablas, en el archivo de la plataforma, con su versión de esquema | Aceptado; precisado por [0038](0038-la-persona-en-la-plataforma.md) |
 | [0033](0033-packs-de-los-brazos.md) | Los brazos leen su pack con el lector de nodos de la plataforma (`PlatformYaml` público) | Aceptado |
@@ -60,7 +60,8 @@ cumpliendo**.
 | [0040](0040-el-documento-firmado.md) | El documento firmado vive en la plataforma: borrador del autor, firma con huella, inalterable en la base y con registro de cada acceso | Aceptado; precisado por [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md); el «No consta.» automático, sustituido por [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md) |
 | [0041](0041-lo-firmado-lleva-quien-era-y-quien-firmo.md) | Lo firmado lleva quién era la persona y quién firmó: la identificación y el registro profesional se copian al firmar | Aceptado; precisado por [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md) |
 | [0042](0042-lo-vacio-lleva-el-motivo-del-profesional.md) | Lo vacío lleva el motivo del profesional: AIDA no escribe «No consta.» por su cuenta | Aceptado |
-| [0043](0043-copias-automaticas-con-frase-de-recuperacion.md) | Las copias automáticas: una frase de recuperación que AIDA genera, una clave por archivo y la copia comprobada | Aceptado |
+| [0043](0043-copias-automaticas-con-frase-de-recuperacion.md) | Las copias automáticas: una frase de recuperación que AIDA genera, una clave por archivo y la copia comprobada | Aceptado; precisado por [0044](0044-recuperar-el-acceso-y-la-contrasena-propia.md) |
+| [0044](0044-recuperar-el-acceso-y-la-contrasena-propia.md) | Recuperar el acceso de administración con la frase y desde el servidor, y una contraseña que solo conoce su dueño: la que pone otro es temporal y no firma | Aceptado |
 
 ## Plantilla
 

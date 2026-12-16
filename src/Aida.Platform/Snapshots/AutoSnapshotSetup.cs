@@ -122,8 +122,9 @@ public sealed class AutoSnapshotSetup
             CryptographicOperations.ZeroMemory(snapshotKey);
         }
 
+        var recoveryCheck = SnapshotFormat.RecoveryCheck(normalized, installSalt, iterations);
         var now = _time.GetLocalNow();
-        _store.SavePhrase(installSalt, iterations, now);
+        _store.SavePhrase(installSalt, iterations, now, recoveryCheck);
         _audit.Record(AuditKind.AutoSnapshotPhraseSet, actor, workstation, new Dictionary<string, string>(StringComparer.Ordinal));
         return phrase;
     }

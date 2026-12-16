@@ -37,7 +37,8 @@ public sealed class HealthDeskAuditTests : IDisposable
         _desk = new HealthDesk(_db.Database, _audit, roles, users, template, manifest.Actions, Reversibility.Reversible, machineKey, time);
 
         var admin = users.CreateFirstAdministrator("admin", "Admin", "Admin1234!", "127.0.0.1");
-        _prof = users.Create(admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "contrasena1");
+        _prof = users.Create(admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "temp-contrasena1");
+        _prof = users.ChangeOwnPassword(_prof.Id, "127.0.0.1", "temp-contrasena1", "contrasena1");
         users.SetRegistration(admin.Id, "127.0.0.1", _prof.Id, "RM-1001");
 
         using var conn = _db.Database.Open();

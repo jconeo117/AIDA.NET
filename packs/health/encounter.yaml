@@ -95,6 +95,7 @@ texts:
   identity_payer: "Aseguradora"
   registration_line: "Registro profesional: {0}"
   reason_missing_registration: "Su cuenta no tiene registro profesional. Pídale a administración que lo anote en Usuarios."
+  reason_temporary_password: "Su contraseña la puso otra persona. Cámbiela por una que solo conozca usted antes de firmar."
   eye_right: "Ojo derecho"
   eye_left: "Ojo izquierdo"
   gaps_title: "Antes de firmar, diga por qué falta cada uno:"

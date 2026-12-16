@@ -45,9 +45,9 @@ public sealed class HealthDeskTests : IDisposable
         var manifest = HealthManifest.Load(Path.Combine(repoRoot, "packs", "health", "arm.yaml"));
 
         _admin = _users.CreateFirstAdministrator("admin", "Admin", "Admin1234!", "127.0.0.1");
-        _p1 = _users.Create(_admin.Id, "127.0.0.1", "prof1", "Dr. Uno", "profesional", "contrasena1");
-        _p2 = _users.Create(_admin.Id, "127.0.0.1", "prof2", "Dr. Dos", "profesional", "contrasena2");
-        _rec = _users.Create(_admin.Id, "127.0.0.1", "rec1", "Recepcionista", "recepcion", "contrasenarec");
+        _p1 = CreateWithOwnPassword("prof1", "Dr. Uno", "profesional", "contrasena1");
+        _p2 = CreateWithOwnPassword("prof2", "Dr. Dos", "profesional", "contrasena2");
+        _rec = CreateWithOwnPassword("rec1", "Recepcionista", "recepcion", "contrasenarec");
         _users.SetRegistration(_admin.Id, "127.0.0.1", _p1.Id, "RM-1001");
         _users.SetRegistration(_admin.Id, "127.0.0.1", _p2.Id, "RM-2002");
 
@@ -62,6 +62,13 @@ public sealed class HealthDeskTests : IDisposable
         people.UpdateDetails(_personComplete, new PersonDetails("CC", "12345678", new DateOnly(1990, 1, 1), "F", "Docente", "Calle 10 # 20-30", "Particular"));
         _personIncomplete = people.Add("Persona Incompleta", "3004445566").Id;
         tx.Commit();
+    }
+
+    private UserAccount CreateWithOwnPassword(string userName, string displayName, string roleId, string password)
+    {
+        var temp = $"temp-{password}";
+        var created = _users.Create(_admin.Id, "127.0.0.1", userName, displayName, roleId, temp);
+        return _users.ChangeOwnPassword(created.Id, "127.0.0.1", temp, password);
     }
 
     private static string FindRepoRoot()
@@ -298,7 +305,7 @@ public sealed class HealthDeskTests : IDisposable
     [Fact]
     public void Registro_anotado_despues_de_crear_sesion_permite_firmar_con_objeto_viejo()
     {
-        var oldSession = _users.Create(_admin.Id, "127.0.0.1", "prof4", "Dr. Cuatro", "profesional", "contrasena4");
+        var oldSession = CreateWithOwnPassword("prof4", "Dr. Cuatro", "profesional", "contrasena4");
         Assert.Null(oldSession.ProfessionalRegistration);
 
         _users.SetRegistration(_admin.Id, "127.0.0.1", oldSession.Id, "RM-NUEVO-44");

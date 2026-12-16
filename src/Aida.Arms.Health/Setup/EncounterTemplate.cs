@@ -38,7 +38,7 @@ public sealed class EncounterTemplate
         "reason_incomplete_person", "reason_bad_password", "reason_wait", "reason_forbidden", "reason_failed",
         "notes_title", "note_by", "note_text", "note_reason", "note_add", "note_sign", "reason_missing_note", "reason_not_signed",
         "identity_title", "identity_document", "identity_birth_date", "identity_sex", "identity_phone", "identity_occupation",
-        "identity_address", "identity_payer", "registration_line", "reason_missing_registration",
+        "identity_address", "identity_payer", "registration_line", "reason_missing_registration", "reason_temporary_password",
         "eye_right", "eye_left", "pressure_unit",
         "carried_from", "carried_link", "reason_bad_measure", "reason_unknown_field",
         "gaps_title", "gap_choose", "core_missing", "back_to_edit", "reason_missing_reason", "reason_missing_core", "reason_bad_reason",

@@ -24,4 +24,7 @@ public enum SnapshotError
 
     /// <summary>Es de un AIDA más nuevo que este, en la plataforma o en un brazo.</summary>
     TooNew,
+
+    /// <summary>No se pudo preparar la copia en la carpeta de paso de AIDA: crearla, copiar la base o medir los archivos.</summary>
+    NotPrepared,
 }

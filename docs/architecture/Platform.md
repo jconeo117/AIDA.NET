@@ -10,8 +10,10 @@
   paga, y a la cuenta del personal su registro profesional ([0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)).
   N021 (esquema 7) trae las copias automáticas: la frase de recuperación, el formato `AIDACOPIA3`, la copia
   comprobada, el reparto de las viejas y su registro ([0043](../adr/0043-copias-automaticas-con-frase-de-recuperacion.md)).
+  N022 (esquema 8) trae la recuperación del acceso de administración con la misma frase, y la contraseña temporal
+  ([0044](../adr/0044-recuperar-el-acceso-y-la-contrasena-propia.md)).
   El resto entra con su primer consumidor.
-- **ADR:** [0006](../adr/0006-owner-y-autoria.md), [0009](../adr/0009-datos-sellados.md), [0010](../adr/0010-licencia-firmada.md), [0011](../adr/0011-brazos-y-comunicacion.md), [0020](../adr/0020-servidor-en-red-local.md), [0021](../adr/0021-local-primero-y-salidas-autorizadas.md), [0028](../adr/0028-sqlite-como-almacen-del-servidor.md), [0029](../adr/0029-que-se-sella.md), [0030](../adr/0030-identidad-del-personal.md), [0031](../adr/0031-yaml-en-la-plataforma.md), [0032](../adr/0032-sql-de-cada-brazo.md), [0033](../adr/0033-packs-de-los-brazos.md), [0034](../adr/0034-clave-del-equipo.md), [0035](../adr/0035-lo-que-declara-un-brazo.md), [0036](../adr/0036-copia-de-seguridad.md), [0037](../adr/0037-asistente-sin-llm.md), [0038](../adr/0038-la-persona-en-la-plataforma.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md), [0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md), [0043](../adr/0043-copias-automaticas-con-frase-de-recuperacion.md)
+- **ADR:** [0006](../adr/0006-owner-y-autoria.md), [0009](../adr/0009-datos-sellados.md), [0010](../adr/0010-licencia-firmada.md), [0011](../adr/0011-brazos-y-comunicacion.md), [0020](../adr/0020-servidor-en-red-local.md), [0021](../adr/0021-local-primero-y-salidas-autorizadas.md), [0028](../adr/0028-sqlite-como-almacen-del-servidor.md), [0029](../adr/0029-que-se-sella.md), [0030](../adr/0030-identidad-del-personal.md), [0031](../adr/0031-yaml-en-la-plataforma.md), [0032](../adr/0032-sql-de-cada-brazo.md), [0033](../adr/0033-packs-de-los-brazos.md), [0034](../adr/0034-clave-del-equipo.md), [0035](../adr/0035-lo-que-declara-un-brazo.md), [0036](../adr/0036-copia-de-seguridad.md), [0037](../adr/0037-asistente-sin-llm.md), [0038](../adr/0038-la-persona-en-la-plataforma.md), [0039](../adr/0039-autorizar-lo-irreversible.md), [0040](../adr/0040-el-documento-firmado.md), [0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md), [0043](../adr/0043-copias-automaticas-con-frase-de-recuperacion.md), [0044](../adr/0044-recuperar-el-acceso-y-la-contrasena-propia.md)
 
 ## Responsabilidad
 Lo común a todos los brazos:
@@ -24,7 +26,10 @@ Lo común a todos los brazos:
 - **auditoría encadenada:** cada hecho con su autor, su puesto y la huella de la línea anterior, con el formato de la
   0.1 ([0006](../adr/0006-owner-y-autoria.md));
 - **identidad:** usuarios con contraseña y rol, espera tras cinco fallos, primer administrador solo desde el servidor
-  ([0030](../adr/0030-identidad-del-personal.md));
+  ([0030](../adr/0030-identidad-del-personal.md)). La contraseña que pone otra persona es temporal: solo sirve para entrar
+  y cambiarla;
+- **recuperar el acceso:** con la frase de recuperación vigente, poner una contraseña nueva a una cuenta de administración
+  o crear otra, con su aviso ([0044](../adr/0044-recuperar-el-acceso-y-la-contrasena-propia.md));
 - **roles:** los declara `packs/platform/roles.yaml`, con sus permisos. Los permisos y las clases de hecho de los brazos
   los aporta la composición, y la plataforma valida contra la unión ([0035](../adr/0035-lo-que-declara-un-brazo.md));
 - **lector de packs:** `PlatformYaml`, el modelo de nodos para `packs/platform/` y para la carpeta de cada brazo
@@ -58,10 +63,11 @@ Con su primer consumidor entrarán:
 | `Aida.Platform.Keys` | `IKeyProtector`, `DpapiKeyProtector`, `DevelopmentKeyProtector`, `KeyProtectors`, `MachineKey` | La clave del equipo, su protección y sus claves derivadas |
 | `Aida.Platform.Sealing` | `Sealer` | Sellar y abrir texto con AES-GCM |
 | `Aida.Platform.Packs` | `PlatformYaml` | Leer un archivo YAML de un pack a su mapa raíz |
-| `Aida.Platform.Identity` | `UserStore`, `UserAccount`, `PasswordHasher`, `IdentityError`, `IdentityException` | Entrar, crear, desactivar y restablecer; anotar el registro profesional de una cuenta ([0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)) |
+| `Aida.Platform.Identity` | `UserStore`, `UserAccount`, `PasswordHasher`, `IdentityError`, `IdentityException` | Entrar, crear, desactivar, restablecer y cambiar la contraseña propia; anotar el registro profesional de una cuenta ([0041](../adr/0041-lo-firmado-lleva-quien-era-y-quien-firmo.md)) |
+| `Aida.Platform.Recovery` | `AccessRecovery`, `AccessRecoveryNotices`, `AccessRecoveryNotice` | Recuperar el acceso de administración con la frase, y el aviso hasta que alguien lo da por visto ([0044](../adr/0044-recuperar-el-acceso-y-la-contrasena-propia.md)) |
 | `Aida.Platform.Roles` | `RoleCatalog`, `RoleSpec`, `PlatformPermission` | Qué roles hay y qué permite cada uno. La plataforma conoce `users.manage` y `snapshot.create` |
 | `Aida.Platform.Wording` | `ShellWording` | Los textos del armazón y el tiempo sin uso |
-| `Aida.Platform.Sessions` | `SessionTracker`, `SessionView`, `SessionStatus` | Abrir, comprobar, bloquear, desbloquear y cerrar la sesión de un puesto |
+| `Aida.Platform.Sessions` | `SessionTracker`, `SessionView`, `SessionStatus` | Abrir, comprobar, bloquear, desbloquear y cerrar la sesión de un puesto, y cerrar las de una cuenta |
 | `Aida.Platform.Snapshots` | `SnapshotWriter`, `SnapshotStager`, `SnapshotInstaller`, `PendingRestore`, `RestoreNotice`, `SnapshotError`, `SnapshotException`; desde N021 `RecoveryPhrase`, `SnapshotKeyring`, `SnapshotSecret`, `AutoSnapshotSettings`, `AutoSnapshotRun`, `AutoSnapshotStatus`, `SnapshotKeyState`, `AutoSnapshotError`, `AutoSnapshotStore`, `AutoSnapshotSchedule`, `AutoSnapshotSetup`, `AutoSnapshotRunner` | Hacer la copia, prepararla, aplicarla al arrancar y firmar el aviso; y desde N021, la copia automática comprobada con la frase de recuperación ([0043](../adr/0043-copias-automaticas-con-frase-de-recuperacion.md)) |
 | `Aida.Platform.Assistant` | `Understanding`, `Word`, `WordRole`, `WhenMention`, `DayPeriod`, `IntentCatalog`, `IntentExamples`, `TimeVocabulary` | Lo que se entendió de una frase del operador, que produce `Aida.Cognition` y leen los brazos, y el catálogo de intenciones de un brazo, cargado de su pack ([0037](../adr/0037-asistente-sin-llm.md)). Sin vocabulario de dominio |
 | `Aida.Platform.People` | `Person`, `PersonDetails`, `PersonStore`, `PersonKeys`, `PersonCatalog`, `PhoneNumbers` | La persona, sellada, con su documento único, su teléfono compartible y, desde N018, su ocupación, su dirección y quién paga; los tipos de documento y los sexos del pack `people.yaml`. Un brazo la usa en su transacción, nunca con SQL ([0038](../adr/0038-la-persona-en-la-plataforma.md)) |

@@ -31,7 +31,7 @@ public sealed class AutoSnapshotStore
     {
         using var connection = _database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT folder, hour, minute, keep, install_salt, iterations, phrase_set_at FROM auto_snapshot WHERE id = $id;";
+        command.CommandText = "SELECT folder, hour, minute, keep, install_salt, iterations, phrase_set_at, recovery_check FROM auto_snapshot WHERE id = $id;";
         command.Parameters.AddWithValue("$id", SingleRow);
         using var reader = command.ExecuteReader();
         if (!reader.Read())
@@ -46,7 +46,8 @@ public sealed class AutoSnapshotStore
             reader.GetInt32(3),
             reader.IsDBNull(4) ? null : (byte[])reader.GetValue(4),
             reader.IsDBNull(5) ? null : reader.GetInt32(5),
-            reader.IsDBNull(6) ? null : RecordFields.ParseStamp(reader.GetString(6)));
+            reader.IsDBNull(6) ? null : RecordFields.ParseStamp(reader.GetString(6)),
+            reader.IsDBNull(7) ? null : (byte[])reader.GetValue(7));
     }
 
     /// <summary>Guarda la carpeta, la hora y cuántas copias se guardan, sin tocar la frase.</summary>
@@ -71,20 +72,24 @@ public sealed class AutoSnapshotStore
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Guarda la sal de la instalación, las iteraciones y el instante de la frase.</summary>
+    /// <summary>Guarda la sal de la instalación, las iteraciones, el instante de la frase y su comprobante.</summary>
     /// <param name="installSalt">La sal de la instalación, de 16 bytes.</param>
     /// <param name="iterations">Las iteraciones de PBKDF2.</param>
     /// <param name="at">Cuándo se generó la frase.</param>
+    /// <param name="recoveryCheck">El comprobante de la frase para recuperar el acceso, de 32 bytes.</param>
     /// <exception cref="InvalidOperationException">Si no hay lugar guardado: la frase va después del lugar.</exception>
-    public void SavePhrase(byte[] installSalt, int iterations, DateTimeOffset at)
+    /// <remarks>El comprobante va en la misma escritura que la sal: si fueran dos, una frase podría quedar vigente para las copias y
+    /// no para recuperar el acceso, o al revés (ADR 0044).</remarks>
+    public void SavePhrase(byte[] installSalt, int iterations, DateTimeOffset at, byte[] recoveryCheck)
     {
         using var connection = _database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE auto_snapshot SET install_salt = $salt, iterations = $iterations, phrase_set_at = $at WHERE id = $id;";
+        command.CommandText = "UPDATE auto_snapshot SET install_salt = $salt, iterations = $iterations, phrase_set_at = $at, recovery_check = $check WHERE id = $id;";
         command.Parameters.AddWithValue("$id", SingleRow);
         command.Parameters.AddWithValue("$salt", installSalt);
         command.Parameters.AddWithValue("$iterations", iterations);
         command.Parameters.AddWithValue("$at", RecordFields.Stamp(at));
+        command.Parameters.AddWithValue("$check", recoveryCheck);
         if (command.ExecuteNonQuery() != SingleRow)
         {
             throw new InvalidOperationException("no hay lugar guardado para la frase de recuperación");

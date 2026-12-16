@@ -1,6 +1,6 @@
 # 0043 — Las copias automáticas: una frase de recuperación que AIDA genera, una clave por archivo y la copia comprobada
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado; precisado por [0044](0044-recuperar-el-acceso-y-la-contrasena-propia.md)
 - **Fecha:** 2026-12-10
 - **Relacionados:** precisa el [0036](0036-copia-de-seguridad.md), que las dejaba para «su propia decisión»;
   [0017](0017-cadena-de-suministro.md), [0021](0021-local-primero-y-salidas-autorizadas.md),
