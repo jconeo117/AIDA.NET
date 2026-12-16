@@ -1,3 +1,26 @@
+<!-- aida: habilidades y complementos -->
+## Habilidades y complementos (manda sobre ellos)
+
+Están instalados para gastar menos y trabajar mejor: RTK, code-review-graph, caveman, Superpowers y Karpathy. **En AIDA
+mandan el flujo (`.claude/workflow/02-flujo.md`), el contrato de la unidad y el archivo del rol (`.claude/agents/`)**,
+por encima de cualquier habilidad. Cuando una habilidad pida algo que estas reglas prohíben, no se sigue esa parte.
+
+- **Nunca, sea cual sea la habilidad:**
+  - el worker no escribe ni cambia tests: `test-driven-development` no aplica, los tests son del tester;
+  - nadie integra una rama en local ni en GitHub: `finishing-a-development-branch` solo sirve para el push y el PR;
+  - no se crean árboles de trabajo aparte (`using-git-worktrees`) ni subagentes
+    (`subagent-driven-development`, `dispatching-parallel-agents`), salvo que el contrato lo diga;
+  - el diseño ya viene en el contrato: `brainstorming` y `writing-plans` son del architect, en su debate.
+- **Sí, cuando encajan:**
+  - todos: `karpathy-guidelines` (cambios mínimos, decir lo que se supone), `verification-before-completion`
+    (no se dice «hecho» sin la salida del comando) y `systematic-debugging` (ante un fallo, causa antes que arreglo);
+  - el validator: `review-changes` y `requesting-code-review` como apoyo, nunca en lugar de la fase V;
+  - code-review-graph: para orientarse y buscar símbolos. No ve los `.razor` y deja sin resolver la mayoría de las
+    llamadas de C#: el impacto de un cambio se confirma buscando en el código.
+- **Para ahorrar:** las salidas de RTK son completas aunque vengan resumidas; `rtk bypass <orden>` solo si una salida
+  viene vacía o contradice su código de salida. Los comandos relacionados van juntos en una sola llamada.
+<!-- /aida: habilidades y complementos -->
+
 <!-- code-review-graph MCP tools -->
 ## MCP Tools: code-review-graph
 
